@@ -11,12 +11,9 @@ HOW WHATSAPP WEBHOOKS WORK:
      HMAC-SHA256 of the raw body (X-Hub-Signature-256 header).
   3. We find the tenant schema, check the signature with that tenant's secret, and only then
      touch any data. A bad or missing signature is answered with 401.
-  4. For each inbound message we find the sender as a lead or contact in that schema.
-     New: create a lead (source="whatsapp") and send the tenant's welcome template.
-     Existing lead: a "new" lead moves to "contacted".
-     The message is saved (unread) and admins, managers and the assignee are notified.
-     A message id we already saved is ignored.
-  5. Valid requests get HTTP 200 straight away; the work runs as a background task.
+  4. Each change (customer messages, delivery receipts, template status) is handed to
+     services/whatsapp_webhook.handle_change as a background task; see that module for what it does.
+  5. Valid requests get HTTP 200 straight away.
 
 Ported from wacrm `api/whatsapp/webhook/route.ts`, `lib/whatsapp/webhook-signature.ts` and
 `lib/whatsapp/webhook-body.ts` (MIT, © 2026 Arnas Donauskas). wacrm keeps every tenant in one set
@@ -51,13 +48,9 @@ from sqlalchemy import select
 from config import meta_app_secret, meta_webhook_verify_token
 from database import get_public_db_ctx, get_session_for_schema
 from models.whatsapp_config import WhatsAppTenantMap
-from models.whatsapp_message import WhatsAppMessage
-import services.lead_service as lead_svc
 from services.crypto import CryptoError, decrypt_secret
-from services.lead_access import head_employee_ids
-from services.notification_service import create_notification
-from services.record_log_service import add_log
 from services.whatsapp_config_service import get_config
+from services.whatsapp_webhook import handle_change
 
 logger = logging.getLogger(__name__)
 
@@ -206,8 +199,8 @@ def verify_whatsapp_webhook(
 
 # ── Inbound events (POST) ─────────────────────────────────────────────────────
 
-def _routed_changes(data) -> list[tuple[str, str, dict]]:
-    """(schema, waba_id, change value) for every change that belongs to a connected tenant."""
+def _routed_changes(data) -> list[tuple[str, str, str, dict]]:
+    """(schema, waba_id, field, change value) for every change that belongs to a connected tenant."""
     routed = []
     cache: dict = {}
     if not isinstance(data, dict):
@@ -222,7 +215,7 @@ def _routed_changes(data) -> list[tuple[str, str, dict]]:
             value = change["value"]
             schema = _schema_for_change(waba_id, value, cache)
             if schema:
-                routed.append((schema, waba_id, value))
+                routed.append((schema, waba_id, str(change.get("field") or ""), value))
             else:
                 logger.warning("WhatsApp webhook: no tenant for WABA %s — event dropped", waba_id)
     return routed
@@ -262,138 +255,14 @@ async def receive_whatsapp_webhook(request: Request, background_tasks: Backgroun
         data = None
 
     routed = _routed_changes(data)
-    if not _signature_ok(body, signature, {schema for schema, _, _ in routed}):
+    if not _signature_ok(body, signature, {schema for schema, _, _, _ in routed}):
         logger.warning("WhatsApp webhook: invalid signature — rejected")
         return JSONResponse(status_code=401, content={"detail": "Invalid signature"})
     if data is None:
         return JSONResponse(status_code=400, content={"detail": "Invalid JSON"})
 
-    for schema, waba_id, value in routed:
-        # Receipts (value.statuses) and template status changes are handled from Phase 3.
-        for msg in value.get("messages") or []:
-            sender_phone = msg.get("from", "")
-            if not sender_phone:
-                continue
-            msg_type = msg.get("type", "")
-            msg_text = msg.get("text", {}).get("body", "") if msg_type == "text" else ""
-
-            # Build raw_payload to preserve the original WhatsApp message
-            raw_payload = {
-                "source": "whatsapp_inbound",
-                "waba_id": waba_id,
-                "message_id": msg.get("id"),
-                "message_type": msg_type,
-                "message_text": msg_text,
-                "timestamp": msg.get("timestamp"),
-            }
-            background_tasks.add_task(_process_whatsapp_lead, sender_phone, raw_payload, schema)
+    for schema, waba_id, field, value in routed:
+        # Messages, receipts and template status changes: services/whatsapp_webhook.py
+        background_tasks.add_task(handle_change, schema, waba_id, field, value)
 
     return {"status": "ok"}
-
-
-def _is_stored(db, wamid: str | None) -> bool:
-    """True when Meta re-delivers a message we already saved."""
-    if not wamid:
-        return False
-    return db.scalar(select(WhatsAppMessage.id).where(WhatsAppMessage.wamid == wamid).limit(1)) is not None
-
-
-def _save_inbound_message(db, lead, raw_payload: dict) -> None:
-    """
-    Add the customer's message (unread until its status becomes "read") and a bell
-    notification for every admin/manager and the lead's assignee. The caller commits.
-    """
-    db.add(WhatsAppMessage(
-        lead_id=lead.id,
-        direction="in",
-        wamid=raw_payload.get("message_id"),
-        content_type=(raw_payload.get("message_type") or "text")[:20],
-        body=raw_payload.get("message_text") or None,
-        status="received",
-    ))
-
-    name = f"{lead.first_name or ''} {lead.last_name or ''}".strip() or lead.phone or "Unknown"
-    preview = (raw_payload.get("message_text") or "Sent a media message")[:80]
-    recipients = set(head_employee_ids(db))
-    if lead.assigned_to:
-        recipients.add(lead.assigned_to)
-    for recipient_id in recipients:
-        create_notification(
-            db, recipient_id, "whatsapp_inbound",
-            f"New WhatsApp from {name}", f"{name}: {preview}", "lead", lead.id,
-        )
-
-
-def _process_whatsapp_lead(phone: str, raw_payload: dict, schema: str) -> None:
-    """
-    Background task — saves a WhatsApp message, creating a lead first when the sender is new.
-
-    WHY A BACKGROUND TASK?
-      The webhook handler must return quickly (Meta times out after a few seconds).
-      DB queries and WhatsApp API calls can take longer, so we defer them.
-    """
-    from services.whatsapp_service import send_lead_welcome
-
-    try:
-        from phone_utils import phone_key as compute_phone_key
-        from sqlalchemy import or_
-        from sqlalchemy import select
-
-        pk = compute_phone_key(phone) if len(phone) >= 7 else None
-        if not pk:
-            return
-
-        with get_session_for_schema(schema) as db:
-            from models.lead import Lead
-            from models.contact import Contact
-
-            # Checked first, so a re-delivery changes nothing at all
-            if _is_stored(db, raw_payload.get("message_id")):
-                return
-
-            # Check for an existing lead with this phone
-            existing_lead = db.scalar(
-                select(Lead)
-                .where(Lead.phone_key == pk)
-                .where(Lead.deleted_at.is_(None))
-                .limit(1)
-            )
-
-            if existing_lead:
-                # They messaged again — update status to "contacted" if still "new"
-                if existing_lead.status == "new":
-                    existing_lead.status = "contacted"
-                    # No actor: the customer caused this change, not an employee
-                    add_log(db, "lead", existing_lead.id, "status_changed", None, "new", "contacted")
-                _save_inbound_message(db, existing_lead, raw_payload)
-                db.commit()
-                return  # Don't create a duplicate lead
-
-            # Check for existing contact (they're already in the CRM)
-            existing_contact = db.scalar(
-                select(Contact)
-                .where(Contact.phone_key == pk)
-                .where(Contact.deleted_at.is_(None))
-                .limit(1)
-            )
-            if existing_contact:
-                return  # Don't create a lead for someone already in contacts
-
-            # New person — create a lead
-            lead = lead_svc.create_lead(
-                db=db,
-                schema=schema,
-                first_name="WhatsApp",  # We don't have a name yet
-                last_name="Enquiry",
-                source_id=5,  # WhatsApp
-                phone=phone,
-                raw_payload=raw_payload,
-                notes=raw_payload.get("message_text") or None,
-            )
-            _save_inbound_message(db, lead, raw_payload)
-            db.commit()
-            # Send welcome reply (don't use BackgroundTasks here — we're already in a background task)
-            send_lead_welcome(lead.id, schema)
-
-    except Exception:
-        logger.exception("Error processing WhatsApp lead for phone %s in schema %s", phone, schema)

@@ -23,6 +23,7 @@ from sqlalchemy.exc import OperationalError
 from auth import get_current_user
 from models.employee import Employee
 from models.lead import Lead
+from models.whatsapp_conversation import WhatsAppConversation
 from models.whatsapp_message import WhatsAppMessage
 import services.lead_service as lead_svc
 from services.lead_access import ensure_can_work_lead, ensure_is_head, is_head
@@ -157,6 +158,8 @@ def mark_read(lead_id: int, current_user: Employee = Depends(get_current_user)):
             )
             .values(status="read")
         )
+        # Keep the conversation-based inbox (/whatsapp/conversations) in step
+        db.execute(update(WhatsAppConversation).where(WhatsAppConversation.lead_id == lead_id).values(unread_count=0))
         db.commit()
         return {"ok": True}
     except OperationalError as exc:

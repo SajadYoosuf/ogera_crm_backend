@@ -252,7 +252,12 @@ def _sign(body: bytes, secret: str) -> str:
 def queued(monkeypatch):
     """What the webhook hands to the background task, instead of running it."""
     seen = []
-    monkeypatch.setattr("routes.webhooks._process_whatsapp_lead", lambda phone, payload, schema: seen.append((phone, payload["message_id"], schema)))
+
+    def record(schema, waba_id, field, value):
+        for m in value.get("messages") or []:
+            seen.append((m.get("from"), m.get("id"), schema))
+
+    monkeypatch.setattr("routes.webhooks.handle_change", record)
     return seen
 
 

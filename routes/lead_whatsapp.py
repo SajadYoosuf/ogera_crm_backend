@@ -23,12 +23,10 @@ from sqlalchemy.exc import OperationalError
 from auth import get_current_user
 from models.employee import Employee
 from models.whatsapp_message import WhatsAppMessage
-from models.whatsapp_template import WhatsAppTemplate
 import services.lead_service as lead_svc
 from services.lead_access import ensure_can_work_lead
-from services.whatsapp_config_service import get_credentials
-from services.whatsapp_meta import MetaApiError, send_template_message, send_text_message
-from services.whatsapp_service import _to_wa_number
+from services.whatsapp_conversations import get_or_create, wa_number
+from services.whatsapp_send import send_in_conversation
 
 logger = logging.getLogger(__name__)
 
@@ -80,55 +78,19 @@ def send_reply(
         if not lead.phone:
             raise HTTPException(400, detail="This lead has no phone number")
 
-        creds = get_credentials(db)  # 404 when this tenant has not connected WhatsApp
-        to = _to_wa_number(lead.phone)
-
-        try:
-            if body.template_name:
-                result = send_template_message(
-                    creds=creds,
-                    to=to,
-                    template_name=body.template_name,
-                    language=_template_language(db, body.template_name),
-                    params=body.template_params,
-                )
-                content_type, content_body = "template", None
-            else:
-                result = send_text_message(creds=creds, to=to, text=body.message)
-                content_type, content_body = "text", body.message
-        except MetaApiError as exc:
-            logger.warning("WhatsApp send failed for lead %s: HTTP %s code %s", lead_id, exc.http_status, exc.code)
-            raise HTTPException(502, detail=f"WhatsApp did not send the message: {exc.message}")
-        wamid = result.message_id
-
-        msg = WhatsAppMessage(
-            lead_id=lead_id,
-            direction="out",
-            wamid=wamid,
-            content_type=content_type,
-            body=content_body,
-            template_name=body.template_name,
-            sent_by=current_user.id,
-            status="sent",
+        # The lead's conversation (created on its first message), so the reply shows in the inbox thread
+        conv, _ = get_or_create(db, wa_number(lead.phone), lead_id=lead.id)
+        db.flush()
+        msg = send_in_conversation(
+            db, conv, employee_id=current_user.id, message=body.message,
+            template_name=body.template_name, template_params=body.template_params,
         )
-        db.add(msg)
         db.commit()
         db.refresh(msg)
         return _to_dict(msg)
     except OperationalError as exc:
         logger.error("send_reply — DB error: %s", exc)
         raise HTTPException(503, detail="Server unavailable, please retry in a moment.")
-
-
-def _template_language(db, template_name: str) -> str:
-    """The language of the tenant's saved template with this name (approved first), else en_US."""
-    rows = db.execute(
-        select(WhatsAppTemplate.language, WhatsAppTemplate.status).where(WhatsAppTemplate.name == template_name)
-    ).all()
-    if not rows:
-        return "en_US"
-    rows.sort(key=lambda r: r.status != "APPROVED")
-    return rows[0].language or "en_US"
 
 
 def _to_dict(m: WhatsAppMessage) -> dict:

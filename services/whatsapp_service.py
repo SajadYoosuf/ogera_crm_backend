@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from database import get_session_for_schema
 from services.whatsapp_config_service import credentials_from, get_config
+from services.whatsapp_conversations import get_or_create, record_outbound, wa_number
 from services.whatsapp_meta import MetaApiError, send_template_message
 
 logger = logging.getLogger(__name__)
@@ -39,25 +40,10 @@ class WelcomeNotSent(Exception):
     """The welcome cannot be sent for a reason staff can fix. The message says which."""
 
 
-def _to_wa_number(phone: str) -> str:
-    """
-    Convert a phone number to the format WhatsApp expects: digits only, no +.
-
-    Examples:
-        "9000000003"      → "919000000003"  (adds India country code)
-        "+91 9000000003"  → "919000000003"  (strips + and spaces)
-        "919000000003"    → "919000000003"  (already correct)
-    """
-    digits = "".join(ch for ch in phone if ch.isdigit())
-    # If the number is 10 digits, assume India (+91)
-    if len(digits) == 10:
-        digits = "91" + digits
-    return digits
-
-
 def send_welcome(db: Session, lead) -> str:
     """
-    Send this tenant's welcome template to the lead and mark the lead as sent. Returns the wamid.
+    Send this tenant's welcome template to the lead, save it in the lead's conversation and mark the lead
+    as sent. Returns the wamid.
 
     Raises WelcomeNotSent when WhatsApp or the welcome template is not set up, or the lead has no
     phone, and MetaApiError when Meta refuses. The caller commits.
@@ -82,13 +68,18 @@ def send_welcome(db: Session, lead) -> str:
 
     result = send_template_message(
         creds=creds,
-        to=_to_wa_number(lead.phone),
+        to=wa_number(lead.phone),
         template_name=cfg.welcome_template,
         language=cfg.welcome_language or "en_US",
         components=components,
     )
     lead.whatsapp_sent = True
     lead.whatsapp_sent_at = datetime.datetime.now(datetime.timezone.utc)
+    # Saved in the lead's conversation, so it shows in the thread and its delivery receipts apply
+    conv, _ = get_or_create(db, wa_number(lead.phone), lead_id=lead.id)
+    db.flush()
+    record_outbound(db, conv, wamid=result.message_id, content_type="template", body=None,
+                    sent_by=None, lead_id=lead.id, template_name=cfg.welcome_template)
     return result.message_id
 
 

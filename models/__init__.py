@@ -1,6 +1,10 @@
 from .lead import Lead
 from .interaction import Interaction
 from .whatsapp_message import WhatsAppMessage
+from .whatsapp_template import WhatsAppTemplate
+from .whatsapp_conversation import WhatsAppConversation
+from .whatsapp_pending_status import WhatsAppPendingStatus
+from .whatsapp_message_reaction import WhatsAppMessageReaction
 from .record_log import RecordLog
 from .tenant_api_key import TenantApiKey
 from .tenant import Tenant
@@ -26,6 +30,10 @@ __all__ = [
     "Lead",
     "Interaction",
     "WhatsAppMessage",
+    "WhatsAppTemplate",
+    "WhatsAppConversation",
+    "WhatsAppPendingStatus",
+    "WhatsAppMessageReaction",
     "RecordLog",
     "TenantApiKey",
     "Tenant",

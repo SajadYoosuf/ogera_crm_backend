@@ -4,6 +4,8 @@ Heads (admin, manager) see every conversation; staff (sales executives) only lea
 The shared test seed leaves roles.see_all_records False, so the fixture below sets it the way the
 production tenant seed does.
 """
+import time
+
 import pytest
 from sqlalchemy import select, update
 
@@ -183,7 +185,8 @@ def test_inbox_requires_sign_in(client):
 # ── Inbound webhook ──────────────────────────────────────────────────────────
 
 def _inbound(phone, wamid, text="Hi, need a quote"):
-    return {"source": "whatsapp_inbound", "message_id": wamid, "message_type": "text", "message_text": text, "timestamp": "1"}
+    """A customer text message as Meta sends it in value.messages."""
+    return {"from": phone, "id": wamid, "type": "text", "timestamp": str(int(time.time())), "text": {"body": text}}
 
 
 def _notified(type_):
@@ -192,11 +195,11 @@ def _notified(type_):
 
 
 def test_webhook_stores_inbound_message_for_a_new_lead_and_notifies_heads(client, login):
-    from routes.webhooks import _process_whatsapp_lead
+    from services.whatsapp_webhook import process_inbound_message
     _, admin = login("admin"); _, manager = login("manager")
     phone = "919876500001"
 
-    _process_whatsapp_lead(phone, _inbound(phone, "wamid.A1"), "test")
+    process_inbound_message("test", "", _inbound(phone, "wamid.A1"))
 
     with SessionLocal() as db:
         msg = db.scalars(select(WhatsAppMessage)).one()
@@ -208,24 +211,24 @@ def test_webhook_stores_inbound_message_for_a_new_lead_and_notifies_heads(client
 
 
 def test_webhook_ignores_a_redelivered_message(client, login):
-    from routes.webhooks import _process_whatsapp_lead
+    from services.whatsapp_webhook import process_inbound_message
     login("admin")
     phone = "919876500002"
 
-    _process_whatsapp_lead(phone, _inbound(phone, "wamid.B1"), "test")
-    _process_whatsapp_lead(phone, _inbound(phone, "wamid.B1"), "test")
+    process_inbound_message("test", "", _inbound(phone, "wamid.B1"))
+    process_inbound_message("test", "", _inbound(phone, "wamid.B1"))
 
     with SessionLocal() as db:
         assert len(db.scalars(select(WhatsAppMessage)).all()) == 1
 
 
 def test_webhook_on_existing_lead_notifies_heads_and_the_assignee(client, login):
-    from routes.webhooks import _process_whatsapp_lead
+    from services.whatsapp_webhook import process_inbound_message
     admin_h, admin = login("admin"); _, manager = login("manager"); _, anu = login("anu")
     lead = _lead(client, admin_h, anu["id"])
     phone = lead["phone"]
 
-    _process_whatsapp_lead(phone, _inbound(phone, "wamid.C1", "Is it in stock?"), "test")
+    process_inbound_message("test", "", _inbound(phone, "wamid.C1", "Is it in stock?"))
 
     with SessionLocal() as db:
         msg = db.scalars(select(WhatsAppMessage).where(WhatsAppMessage.lead_id == lead["id"])).one()
@@ -235,11 +238,11 @@ def test_webhook_on_existing_lead_notifies_heads_and_the_assignee(client, login)
 
 
 def test_incoming_message_shows_unread_in_the_thread_until_marked_read(client, login):
-    from routes.webhooks import _process_whatsapp_lead
+    from services.whatsapp_webhook import process_inbound_message
     admin_h, _ = login("admin")
     lead = _lead(client, admin_h)
     _message(lead["id"], "out", "welcome")
-    _process_whatsapp_lead(lead["phone"], _inbound(lead["phone"], "wamid.D1"), "test")
+    process_inbound_message("test", "", _inbound(lead["phone"], "wamid.D1"))
     url = f"/leads/{lead['id']}/whatsapp-messages"
 
     assert [m["is_read"] for m in client.get(url, headers=admin_h).json()] == [True, False]
@@ -251,11 +254,11 @@ def test_incoming_message_shows_unread_in_the_thread_until_marked_read(client, l
 
 
 def test_webhook_logs_the_move_to_contacted_on_the_timeline(client, login):
-    from routes.webhooks import _process_whatsapp_lead
+    from services.whatsapp_webhook import process_inbound_message
     admin_h, _ = login("admin")
     lead = _lead(client, admin_h)
 
-    _process_whatsapp_lead(lead["phone"], _inbound(lead["phone"], "wamid.E1"), "test")
+    process_inbound_message("test", "", _inbound(lead["phone"], "wamid.E1"))
 
     rows = client.get(f"/leads/{lead['id']}/timeline", headers=admin_h).json()
     change = next(r for r in rows if r["action"] == "status_changed")
@@ -263,12 +266,12 @@ def test_webhook_logs_the_move_to_contacted_on_the_timeline(client, login):
 
 
 def test_redelivery_does_not_move_a_new_lead_to_contacted(client, login):
-    from routes.webhooks import _process_whatsapp_lead
+    from services.whatsapp_webhook import process_inbound_message
     login("admin")
     phone = "919876500006"
 
-    _process_whatsapp_lead(phone, _inbound(phone, "wamid.F1"), "test")
-    _process_whatsapp_lead(phone, _inbound(phone, "wamid.F1"), "test")
+    process_inbound_message("test", "", _inbound(phone, "wamid.F1"))
+    process_inbound_message("test", "", _inbound(phone, "wamid.F1"))
 
     with SessionLocal() as db:
         assert db.scalars(select(Lead.status)).one() == "new"
