@@ -10,11 +10,11 @@ CREATE TABLE statement).
 
 Authentication: same JWT as all other lead routes. Staff can only access leads
 assigned to them.
+
+Messages go out with the tenant's own WhatsApp connection (<schema>.whatsapp_config), never .env.
 """
 import logging
-import os
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -23,18 +23,17 @@ from sqlalchemy.exc import OperationalError
 from auth import get_current_user
 from models.employee import Employee
 from models.whatsapp_message import WhatsAppMessage
+from models.whatsapp_template import WhatsAppTemplate
 import services.lead_service as lead_svc
 from services.lead_access import ensure_can_work_lead
+from services.whatsapp_config_service import get_credentials
+from services.whatsapp_meta import MetaApiError, send_template_message, send_text_message
+from services.whatsapp_service import _to_wa_number
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["lead-whatsapp"])
 
-WHATSAPP_ACCESS_TOKEN    = os.getenv("WHATSAPP_ACCESS_TOKEN", "")
-WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
-WHATSAPP_API_VERSION     = "v18.0"
-WHATSAPP_API_URL         = f"https://graph.facebook.com/{WHATSAPP_API_VERSION}"
-WHATSAPP_TEMPLATE_LANGUAGE = os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "en_US")
 
 
 class ReplyBody(BaseModel):
@@ -72,8 +71,6 @@ def send_reply(
 ):
     if not body.message and not body.template_name:
         raise HTTPException(400, detail="Provide either message or template_name")
-    if not WHATSAPP_ACCESS_TOKEN or not WHATSAPP_PHONE_NUMBER_ID:
-        raise HTTPException(503, detail="WhatsApp is not configured on this server")
 
     db = current_user._db
     try:
@@ -83,36 +80,26 @@ def send_reply(
         if not lead.phone:
             raise HTTPException(400, detail="This lead has no phone number")
 
-        phone = lead.phone.lstrip("+")
-        wamid = None
+        creds = get_credentials(db)  # 404 when this tenant has not connected WhatsApp
+        to = _to_wa_number(lead.phone)
 
-        if body.template_name:
-            payload = _build_template_payload(phone, body.template_name, body.template_params)
-            content_type = "template"
-            content_body = None
-        else:
-            payload = {
-                "messaging_product": "whatsapp",
-                "to": phone,
-                "type": "text",
-                "text": {"body": body.message},
-            }
-            content_type = "text"
-            content_body = body.message
-
-        # Send to Meta
         try:
-            resp = httpx.post(
-                f"{WHATSAPP_API_URL}/{WHATSAPP_PHONE_NUMBER_ID}/messages",
-                headers={"Authorization": f"Bearer {WHATSAPP_ACCESS_TOKEN}"},
-                json=payload,
-                timeout=10,
-            )
-            resp.raise_for_status()
-            wamid = resp.json().get("messages", [{}])[0].get("id")
-        except Exception as exc:
-            logger.error("WhatsApp send failed: %s", exc)
-            raise HTTPException(502, detail=f"WhatsApp API error: {exc}")
+            if body.template_name:
+                result = send_template_message(
+                    creds=creds,
+                    to=to,
+                    template_name=body.template_name,
+                    language=_template_language(db, body.template_name),
+                    params=body.template_params,
+                )
+                content_type, content_body = "template", None
+            else:
+                result = send_text_message(creds=creds, to=to, text=body.message)
+                content_type, content_body = "text", body.message
+        except MetaApiError as exc:
+            logger.warning("WhatsApp send failed for lead %s: HTTP %s code %s", lead_id, exc.http_status, exc.code)
+            raise HTTPException(502, detail=f"WhatsApp did not send the message: {exc.message}")
+        wamid = result.message_id
 
         msg = WhatsAppMessage(
             lead_id=lead_id,
@@ -133,23 +120,15 @@ def send_reply(
         raise HTTPException(503, detail="Server unavailable, please retry in a moment.")
 
 
-def _build_template_payload(to: str, template_name: str, params: list[str]) -> dict:
-    components = []
-    if params:
-        components.append({
-            "type": "body",
-            "parameters": [{"type": "text", "text": p} for p in params],
-        })
-    return {
-        "messaging_product": "whatsapp",
-        "to": to,
-        "type": "template",
-        "template": {
-            "name": template_name,
-            "language": {"code": WHATSAPP_TEMPLATE_LANGUAGE},
-            "components": components,
-        },
-    }
+def _template_language(db, template_name: str) -> str:
+    """The language of the tenant's saved template with this name (approved first), else en_US."""
+    rows = db.execute(
+        select(WhatsAppTemplate.language, WhatsAppTemplate.status).where(WhatsAppTemplate.name == template_name)
+    ).all()
+    if not rows:
+        return "en_US"
+    rows.sort(key=lambda r: r.status != "APPROVED")
+    return rows[0].language or "en_US"
 
 
 def _to_dict(m: WhatsAppMessage) -> dict:

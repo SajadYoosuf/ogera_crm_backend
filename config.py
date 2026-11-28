@@ -57,3 +57,36 @@ NOTIF_DIGEST_HOUR = int(os.getenv("NOTIF_DIGEST_HOUR", "8"))
 NOTIF_DIGEST_ENABLED = os.getenv("NOTIF_DIGEST_ENABLED", "true").lower() == "true"
 # Public base URL of this API, used for the WhatsApp webhook URL shown in Settings. Empty = the request's host.
 PUBLIC_API_URL = os.getenv("PUBLIC_API_URL", "").strip()
+
+
+# ── WhatsApp: platform settings (our one Meta app) ────────────────────────────
+# Each tenant's own WhatsApp credentials (phone number id, WABA id, access token) live in
+# <schema>.whatsapp_config, never here. These are read on every call, not at import, so a
+# changed value or a test's monkeypatch takes effect without a restart.
+# The old WHATSAPP_* names are still read for one release, so a deploy that has not renamed
+# them yet keeps working. Remove the fallbacks after that release.
+
+def _env(new: str, old: str | None = None, default: str = "") -> str:
+    value = os.getenv(new, "").strip()
+    if not value and old:
+        value = os.getenv(old, "").strip()
+    return value or default
+
+
+def meta_app_id() -> str:
+    return _env("META_APP_ID", "WHATSAPP_APP_ID")
+
+
+def meta_app_secret() -> str:
+    """Signs every webhook from our Meta app. Used when the tenant has no app secret of its own."""
+    return _env("META_APP_SECRET", "WHATSAPP_APP_SECRET")
+
+
+def meta_webhook_verify_token() -> str:
+    """Platform verify token for Meta's webhook handshake. Each tenant's saved token is accepted too."""
+    return _env("META_WEBHOOK_VERIFY_TOKEN", "WHATSAPP_VERIFY_TOKEN")
+
+
+def meta_api_version() -> str:
+    """Graph API version for a new connection. A saved connection uses its own api_version."""
+    return _env("META_API_VERSION", default="v21.0")

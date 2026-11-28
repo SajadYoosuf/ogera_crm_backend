@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import httpx
 from fastapi import HTTPException
 from sqlalchemy import delete, select
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
 from database import get_public_db_ctx
@@ -45,31 +46,54 @@ def _now() -> datetime.datetime:
 
 
 def get_config(db: Session) -> WhatsAppConfig | None:
-    return db.scalar(select(WhatsAppConfig).limit(1))
-
-
-def _decrypt_or_500(value: str) -> str:
+    """
+    This tenant's connection, or None. A schema that has not had migration 006 yet (its
+    whatsapp_config lacks the new columns) is treated as not connected, instead of failing
+    every request that touches WhatsApp.
+    """
     try:
-        return decrypt_secret(value)
-    except CryptoError as exc:
-        logger.error("WhatsApp secret could not be decrypted: %s", exc)
-        raise HTTPException(status_code=500, detail="WhatsApp credentials cannot be read. Re-enter the access token.")
+        return db.scalar(select(WhatsAppConfig).limit(1))
+    except ProgrammingError:
+        db.rollback()
+        logger.warning("whatsapp_config cannot be read in this schema (migration 006 not applied?)")
+        return None
 
 
-def get_credentials(db: Session) -> WhatsAppCredentials:
-    """Decrypted credentials for server-side Meta calls. 404 if the tenant has not set WhatsApp up."""
-    cfg = get_config(db)
-    if cfg is None:
-        raise HTTPException(status_code=404, detail="WhatsApp is not configured")
+def credentials_from(cfg: WhatsAppConfig) -> WhatsAppCredentials:
+    """Decrypt a config row. Raises CryptoError when a secret cannot be read (wrong or missing key)."""
     return WhatsAppCredentials(
         phone_number_id=cfg.phone_number_id,
         waba_id=cfg.waba_id,
         app_id=cfg.app_id,
         api_version=cfg.api_version,
-        access_token=_decrypt_or_500(cfg.access_token_enc),
-        app_secret=_decrypt_or_500(cfg.app_secret_enc) if cfg.app_secret_enc else None,
+        access_token=decrypt_secret(cfg.access_token_enc),
+        app_secret=decrypt_secret(cfg.app_secret_enc) if cfg.app_secret_enc else None,
         verify_token=cfg.verify_token,
     )
+
+
+def get_credentials(db: Session) -> WhatsAppCredentials:
+    """Decrypted credentials for Meta calls made in a request. 404 if the tenant has not set WhatsApp up."""
+    cfg = get_config(db)
+    if cfg is None:
+        raise HTTPException(status_code=404, detail="WhatsApp is not configured. Connect it in Settings → WhatsApp.")
+    try:
+        return credentials_from(cfg)
+    except CryptoError as exc:
+        logger.error("WhatsApp secret could not be decrypted: %s", exc)
+        raise HTTPException(status_code=500, detail="WhatsApp credentials cannot be read. Re-enter the access token.")
+
+
+def load_credentials(db: Session) -> WhatsAppCredentials | None:
+    """Same as get_credentials, for background jobs: None (with a log line) instead of an HTTP error."""
+    cfg = get_config(db)
+    if cfg is None:
+        return None
+    try:
+        return credentials_from(cfg)
+    except CryptoError as exc:
+        logger.error("WhatsApp secret could not be decrypted: %s", exc)
+        return None
 
 
 def to_response(cfg: WhatsAppConfig | None, webhook_url: str) -> WhatsAppConfigResponse:

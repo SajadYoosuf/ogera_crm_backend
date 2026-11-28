@@ -3,6 +3,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, field_validator
 
+from config import meta_api_version
+
 Digits = Annotated[str, Field(min_length=5, max_length=50, pattern=r"^\d+$")]
 
 
@@ -12,7 +14,7 @@ class WhatsAppConfigUpdate(BaseModel):
     waba_id: Digits
     app_id: Annotated[str, Field(max_length=50, pattern=r"^\d*$")] | None = None
     business_id: Annotated[str, Field(max_length=50, pattern=r"^\d*$")] | None = None
-    api_version: Annotated[str, Field(pattern=r"^v\d{1,2}\.\d{1,2}$")] = "v21.0"
+    api_version: Annotated[str, Field(pattern=r"^v\d{1,2}\.\d{1,2}$")] = Field(default_factory=meta_api_version)
     access_token: Annotated[str, Field(max_length=1000)] | None = None
     app_secret: Annotated[str, Field(max_length=200)] | None = None
 

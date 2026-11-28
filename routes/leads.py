@@ -19,7 +19,6 @@ AUTH:
 import datetime
 import json as _json
 import logging
-from datetime import timezone as _tz
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Response, UploadFile
@@ -50,7 +49,9 @@ from schemas.lead import (
 )
 import services.lead_service as lead_svc
 from services.lead_access import is_head, ensure_can_work_lead, ensure_is_head
-from services.whatsapp_service import send_whatsapp_template
+from services.crypto import CryptoError
+from services.whatsapp_meta import MetaApiError
+from services.whatsapp_service import WelcomeNotSent, send_welcome
 
 logger = logging.getLogger(__name__)
 
@@ -533,27 +534,31 @@ def convert_lead(lead_id: int, current_user: Employee = Depends(get_current_user
 @router.post("/{lead_id}/send-whatsapp", response_model=WhatsAppSendResponse, summary="Manually send WhatsApp message")
 def send_whatsapp(lead_id: int, current_user: Employee = Depends(get_current_user)):
     """
-    Manually trigger the WhatsApp welcome template for a lead.
+    Send this tenant's WhatsApp welcome template to the lead again.
 
-    Useful when the automatic send failed (e.g. the API was temporarily down)
-    or when a staff member wants to re-send after updating the phone number.
+    Useful when the automatic send failed (e.g. Meta was down) or after the phone number changed.
+    Uses the tenant's own connection and welcome template (Settings → WhatsApp). Every failure is an
+    HTTP error with a plain reason, so the button never shows "Sent" for a message that did not go.
     """
     db = current_user._db
     try:
         lead = lead_svc.get_lead(db, lead_id)
-        if not lead.phone:
-            raise HTTPException(status_code=400, detail="Lead has no phone number")
-        sent = send_whatsapp_template(lead.phone, "welcome_lead", [lead.first_name])
-        if sent:
-            lead.whatsapp_sent = True
-            lead.whatsapp_sent_at = datetime.datetime.now(_tz.utc)
-            try:
-                db.commit()
-            except SQLAlchemyError as exc:
-                db.rollback()
-                logger.error("send_whatsapp — commit failed: %s", exc)
-                raise HTTPException(503, detail="Could not save. Please try again.")
-        return {"success": sent}
+        try:
+            send_welcome(db, lead)
+        except WelcomeNotSent as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except CryptoError:
+            raise HTTPException(500, detail="WhatsApp credentials cannot be read. Re-enter the access token.")
+        except MetaApiError as exc:
+            logger.warning("send_whatsapp — Meta refused lead %s: HTTP %s code %s", lead_id, exc.http_status, exc.code)
+            raise HTTPException(502, detail=f"WhatsApp did not send the message: {exc.message}")
+        try:
+            db.commit()
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.error("send_whatsapp — commit failed: %s", exc)
+            raise HTTPException(503, detail="Sent, but could not save. Please refresh.")
+        return {"success": True}
     except OperationalError as exc:
         logger.error("send_whatsapp — DB error: %s", exc)
         raise HTTPException(503, detail="Server unavailable, please retry in a moment.")

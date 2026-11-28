@@ -7,7 +7,9 @@ The access token and app secret are stored encrypted (see services/crypto.py).
 WhatsAppTenantMap lives in the public schema. An inbound webhook has no login, so it
 uses the WABA id from Meta's payload to find the tenant schema.
 
-The tables are created by hand: see scripts/whatsapp_config.sql.
+The tables are created by SQL, not create_all: whatsapp_config by the original setup script and
+scripts/migrations/006_whatsapp_and_tags.sql (section A1 adds the connection and welcome columns).
+Keep the columns here identical to the table.
 """
 import datetime
 import os
@@ -40,6 +42,14 @@ class WhatsAppConfig(Base):
     connected_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))
     last_checked_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
+    # Added by migration 006 (A1)
+    connection_mode: Mapped[str] = mapped_column(String(10), default="manual", server_default="manual")  # manual | embedded
+    registered_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))
+    subscribed_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Welcome template sent to a new lead. Empty welcome_template = no welcome message.
+    welcome_template: Mapped[str | None] = mapped_column(String(100))
+    welcome_language: Mapped[str | None] = mapped_column(String(10), default="en_US", server_default="en_US")
+    welcome_header_url: Mapped[str | None] = mapped_column(Text)
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("employees.id", ondelete="SET NULL"))
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime.datetime] = mapped_column(

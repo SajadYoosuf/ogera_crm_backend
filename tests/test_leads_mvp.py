@@ -494,8 +494,9 @@ def test_whatsapp_reply_validation(client, login):
     admin_h, _ = login("admin")
     lead = _create_lead(client, admin_h)
     assert client.post(f"/leads/{lead['id']}/whatsapp-reply", headers=admin_h, json={}).status_code == 400
-    # No Meta credentials in the test environment
-    assert client.post(f"/leads/{lead['id']}/whatsapp-reply", headers=admin_h, json={"message": "hi"}).status_code == 503
+    # This tenant has not connected WhatsApp (no whatsapp_config row); .env is never used
+    r = client.post(f"/leads/{lead['id']}/whatsapp-reply", headers=admin_h, json={"message": "hi"})
+    assert r.status_code == 404 and "Settings" in r.json()["detail"]
 
 
 def test_staff_created_lead_is_theirs_and_staff_cannot_import(client, login):

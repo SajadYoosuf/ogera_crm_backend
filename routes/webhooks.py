@@ -7,128 +7,176 @@ CURRENTLY HANDLES:
 HOW WHATSAPP WEBHOOKS WORK:
   1. Meta calls GET /webhooks/whatsapp with hub.mode, hub.verify_token, hub.challenge.
      We echo back hub.challenge to prove we control the endpoint.
-  2. After verification, Meta sends POST /webhooks/whatsapp for every message event.
-     Each POST contains a JSON payload describing the inbound message.
-  3. We verify the HMAC-SHA256 signature (X-Hub-Signature-256 header) to confirm
-     the request genuinely came from Meta (not a forged request).
-  4. We extract the sender's phone number and check if they already exist as a lead
-     or contact in the tenant's schema.
-  5. If new: create a lead (source="whatsapp") and trigger a WhatsApp auto-reply.
-  6. If existing lead: a "new" lead moves to "contacted".
-  7. For a new or existing lead, save the message (unread) and notify admins,
-     managers and the assignee. A message id we already saved is ignored.
-  8. We always return HTTP 200 immediately — if we return anything else, Meta
-     retries endlessly.
+  2. After verification, Meta sends POST /webhooks/whatsapp for every event, signed with
+     HMAC-SHA256 of the raw body (X-Hub-Signature-256 header).
+  3. We find the tenant schema, check the signature with that tenant's secret, and only then
+     touch any data. A bad or missing signature is answered with 401.
+  4. For each inbound message we find the sender as a lead or contact in that schema.
+     New: create a lead (source="whatsapp") and send the tenant's welcome template.
+     Existing lead: a "new" lead moves to "contacted".
+     The message is saved (unread) and admins, managers and the assignee are notified.
+     A message id we already saved is ignored.
+  5. Valid requests get HTTP 200 straight away; the work runs as a background task.
 
-MULTI-TENANT WHATSAPP:
-  Each tenant has their own WhatsApp Business Account (WABA). To route an inbound
-  message to the correct tenant schema, we use the WhatsApp Account ID (`wa_id`)
-  in the webhook payload. It is looked up in public.whatsapp_tenant_map (saved from
-  Settings), then in the `whatsapp_account_id` column of public.tenants.
+Ported from wacrm `api/whatsapp/webhook/route.ts`, `lib/whatsapp/webhook-signature.ts` and
+`lib/whatsapp/webhook-body.ts` (MIT, © 2026 Arnas Donauskas). wacrm keeps every tenant in one set
+of tables with an account_id column; here each tenant is a schema, so where wacrm filters by
+account_id we open a session for the tenant's schema instead.
 
-  Alternatively (simpler for single-tenant): use a single WABA and configure the
-  WABA ID via environment variable WHATSAPP_DEFAULT_SCHEMA.
+WHICH TENANT (public.whatsapp_tenant_map, written when a tenant saves Settings → WhatsApp):
+  Messages and receipts: by value.metadata.phone_number_id, as wacrm does. Events without a phone
+  number id (template status) and an unknown phone number id fall back to the WABA id (entry.id).
+  An event for a number no tenant has connected is dropped.
 
-ENVIRONMENT VARIABLES:
-  WHATSAPP_VERIFY_TOKEN   — the token you set in the Meta Developer Console webhook config
-  WHATSAPP_APP_SECRET     — the App Secret from your Meta App (used for HMAC verification)
-  WHATSAPP_DEFAULT_SCHEMA — fallback tenant schema if WABA ID is not in the tenants table
+SIGNATURE SECRET (per tenant):
+  The tenant's own app secret (whatsapp_config.app_secret_enc), for a tenant connected through its
+  own Meta app; otherwise our platform META_APP_SECRET. No secret = reject. Never skipped.
+  The tenant is found from the ids in the body before the signature is checked: nothing is read
+  from the database except the tenant map and that tenant's secret until the check passes.
+
+VERIFY TOKEN (GET):
+  Our platform META_WEBHOOK_VERIFY_TOKEN, or any connected tenant's saved verify token (the one
+  Settings → WhatsApp shows). Meta's GET carries no tenant id, so every connected tenant is checked.
 """
 
 import hashlib
 import hmac
 import json
 import logging
-import os
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
-from fastapi.responses import PlainTextResponse
+from fastapi import APIRouter, BackgroundTasks, Query, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import select
 
+from config import meta_app_secret, meta_webhook_verify_token
 from database import get_public_db_ctx, get_session_for_schema
-from models.tenant import Tenant
 from models.whatsapp_config import WhatsAppTenantMap
 from models.whatsapp_message import WhatsAppMessage
 import services.lead_service as lead_svc
+from services.crypto import CryptoError, decrypt_secret
 from services.lead_access import head_employee_ids
 from services.notification_service import create_notification
 from services.record_log_service import add_log
+from services.whatsapp_config_service import get_config
 
 logger = logging.getLogger(__name__)
 
-WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "")
-WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "")
-WHATSAPP_DEFAULT_SCHEMA = os.getenv("WHATSAPP_DEFAULT_SCHEMA", "")
-
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
+# Larger bodies are refused before they are read in full (wacrm: MAX_WEBHOOK_BODY_BYTES).
+MAX_WEBHOOK_BODY_BYTES = 4 * 1024 * 1024
 
-# ── HMAC verification helper ──────────────────────────────────────────────────
 
-def _verify_whatsapp_signature(body: bytes, signature_header: str) -> bool:
+# ── Signature and verify token ────────────────────────────────────────────────
+
+def signature_matches(body: bytes, signature_header: str | None, secret: str) -> bool:
     """
-    Verify that the POST body was sent by Meta (not forged).
+    True when X-Hub-Signature-256 is "sha256=" + HMAC-SHA256(secret, raw body).
 
-    HOW HMAC WORKS:
-      Meta computes: HMAC-SHA256(app_secret, request_body)
-      They send it as: X-Hub-Signature-256: sha256=<hex_digest>
-      We compute the same HMAC and compare. If they match, the request is genuine.
-
-    WHY NOT JUST TRUST THE REQUEST?
-      Without this check, anyone who discovers our webhook URL can send fake
-      lead data or spam our system. The HMAC ties each request to a secret
-      that only Meta and we know.
+    compare_digest runs in constant time, so the comparison does not reveal how many characters
+    matched. An empty secret never matches: we fail closed instead of skipping the check.
     """
-    if not WHATSAPP_APP_SECRET:
-        # If the secret is not configured, skip verification (dev mode only).
-        logger.warning("WHATSAPP_APP_SECRET not set — skipping signature verification")
-        return True
-
-    if not signature_header or not signature_header.startswith("sha256="):
+    if not secret or not signature_header or not signature_header.startswith("sha256="):
         return False
-
-    expected = "sha256=" + hmac.new(
-        WHATSAPP_APP_SECRET.encode("utf-8"),
-        body,
-        hashlib.sha256,
-    ).hexdigest()
-
-    # compare_digest prevents timing attacks (comparing character by character
-    # could reveal how many characters matched if we used ==)
-    return hmac.compare_digest(signature_header, expected)
+    expected = "sha256=" + hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(signature_header.encode("utf-8"), expected.encode("utf-8"))
 
 
-def _get_schema_for_waba(wa_id: str) -> str | None:
-    """
-    Look up which tenant schema corresponds to a WhatsApp Business Account ID.
+def verify_token_matches(stored: str, presented: str) -> bool:
+    """Constant-time compare of two tokens of any length (hash both first, as wacrm does)."""
+    a = hashlib.sha256(stored.encode("utf-8")).digest()
+    b = hashlib.sha256(presented.encode("utf-8")).digest()
+    return hmac.compare_digest(a, b)
 
-    Returns the schema_name, or falls back to WHATSAPP_DEFAULT_SCHEMA if configured.
-    Returns None if no match and no default is configured.
-    """
-    if not wa_id:
-        return WHATSAPP_DEFAULT_SCHEMA or None
 
-    # Saved when a company connects WhatsApp in Settings. Looked up on its own so that a
-    # missing table does not stop the tenants lookup below.
+async def read_capped_body(request: Request, max_bytes: int = MAX_WEBHOOK_BODY_BYTES) -> bytes | None:
+    """The raw body, or None when it is larger than max_bytes (declared or actual)."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > max_bytes:
+        return None
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > max_bytes:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+# ── Which tenant ──────────────────────────────────────────────────────────────
+
+def _schema_for_phone_number(phone_number_id: str) -> str | None:
+    if not phone_number_id:
+        return None
     try:
         with get_public_db_ctx() as db:
-            mapped = db.get(WhatsAppTenantMap, wa_id)
-            if mapped:
-                return mapped.schema_name
-    except Exception:
-        logger.exception("Error looking up WABA %s in whatsapp_tenant_map", wa_id)
-
-    try:
-        with get_public_db_ctx() as db:
-            tenant = db.scalar(
-                select(Tenant).where(Tenant.whatsapp_account_id == wa_id)
+            return db.scalar(
+                select(WhatsAppTenantMap.schema_name).where(WhatsAppTenantMap.phone_number_id == phone_number_id)
             )
-            if tenant:
-                return tenant.schema_name
     except Exception:
-        logger.exception("Error looking up WABA %s in tenants table", wa_id)
+        logger.exception("Error looking up phone number id %s in whatsapp_tenant_map", phone_number_id)
+        return None
 
-    return WHATSAPP_DEFAULT_SCHEMA or None
+
+def _get_schema_for_waba(waba_id: str) -> str | None:
+    """The tenant schema that connected this WhatsApp Business Account id, or None."""
+    if not waba_id:
+        return None
+    try:
+        with get_public_db_ctx() as db:
+            mapped = db.get(WhatsAppTenantMap, waba_id)
+            return mapped.schema_name if mapped else None
+    except Exception:
+        logger.exception("Error looking up WABA %s in whatsapp_tenant_map", waba_id)
+        return None
+
+
+def _schema_for_change(waba_id: str, value: dict, cache: dict) -> str | None:
+    """`cache` holds this request's lookups, so a body with many changes reads each id once
+    (this runs before the signature check, on data that may be forged)."""
+    phone_number_id = str(((value or {}).get("metadata") or {}).get("phone_number_id") or "")
+    key = (phone_number_id, waba_id)
+    if key not in cache:
+        cache[key] = _schema_for_phone_number(phone_number_id) or _get_schema_for_waba(waba_id)
+    return cache[key]
+
+
+def _secret_for_schema(schema: str) -> str:
+    """The tenant's own app secret if it saved one, else the platform secret. "" if neither."""
+    try:
+        with get_session_for_schema(schema) as db:
+            cfg = get_config(db)
+            if cfg is not None and cfg.app_secret_enc:
+                return decrypt_secret(cfg.app_secret_enc)
+    except CryptoError:
+        logger.error("WhatsApp webhook: app secret for %s cannot be decrypted; using the platform secret", schema)
+    except Exception:
+        logger.exception("WhatsApp webhook: could not read the app secret for %s", schema)
+    return meta_app_secret()
+
+
+def _connected_schemas() -> list[str]:
+    try:
+        with get_public_db_ctx() as db:
+            return sorted(set(db.scalars(select(WhatsAppTenantMap.schema_name)).all()))
+    except Exception:
+        logger.exception("Error listing schemas in whatsapp_tenant_map")
+        return []
+
+
+def _tenant_verify_token_matches(presented: str) -> bool:
+    for schema in _connected_schemas():
+        try:
+            with get_session_for_schema(schema) as db:
+                cfg = get_config(db)
+                if cfg is not None and cfg.verify_token and verify_token_matches(cfg.verify_token, presented):
+                    logger.info("WhatsApp webhook verified with the verify token of %s", schema)
+                    return True
+        except Exception:
+            # A tenant whose row cannot be read must not stop the others from verifying.
+            logger.exception("WhatsApp webhook: could not read the verify token of %s", schema)
+    return False
 
 
 # ── Webhook verification (GET) ────────────────────────────────────────────────
@@ -144,94 +192,101 @@ def verify_whatsapp_webhook(
     hub_challenge: str = Query(alias="hub.challenge", default=""),
 ):
     """
-    Meta calls this endpoint once to verify our webhook URL is real.
-
-    When you configure a webhook in the Meta Developer Console, Meta sends this
-    GET request with hub.mode="subscribe" and your verify_token.
-    We must echo back hub.challenge to confirm ownership.
+    Meta calls this once to check that we own the URL: we echo hub.challenge when the token
+    matches the platform token or any connected tenant's saved token.
     """
-    if hub_mode == "subscribe" and hub_verify_token == WHATSAPP_VERIFY_TOKEN:
+    if hub_mode != "subscribe" or not hub_challenge or not hub_verify_token:
+        return JSONResponse(status_code=400, content={"detail": "Missing verification parameters"})
+    platform = meta_webhook_verify_token()
+    if (platform and verify_token_matches(platform, hub_verify_token)) or _tenant_verify_token_matches(hub_verify_token):
         logger.info("WhatsApp webhook verified")
         return PlainTextResponse(hub_challenge)
-    raise HTTPException(status_code=403, detail="Verification failed")
+    return JSONResponse(status_code=403, content={"detail": "Verification failed"})
 
 
-# ── Inbound message handler (POST) ────────────────────────────────────────────
+# ── Inbound events (POST) ─────────────────────────────────────────────────────
 
-@router.post(
-    "/whatsapp",
-    summary="Receive inbound WhatsApp messages",
-)
+def _routed_changes(data) -> list[tuple[str, str, dict]]:
+    """(schema, waba_id, change value) for every change that belongs to a connected tenant."""
+    routed = []
+    cache: dict = {}
+    if not isinstance(data, dict):
+        return routed
+    for entry in data.get("entry") or []:
+        if not isinstance(entry, dict):
+            continue
+        waba_id = str(entry.get("id") or "")
+        for change in entry.get("changes") or []:
+            if not isinstance(change, dict) or not isinstance(change.get("value"), dict):
+                continue
+            value = change["value"]
+            schema = _schema_for_change(waba_id, value, cache)
+            if schema:
+                routed.append((schema, waba_id, value))
+            else:
+                logger.warning("WhatsApp webhook: no tenant for WABA %s — event dropped", waba_id)
+    return routed
+
+
+def _signature_ok(body: bytes, signature: str | None, schemas: set[str]) -> bool:
+    """
+    Every tenant in the request must accept the signature with its secret. One POST comes from one
+    Meta app, so in practice there is one secret; two different ones mean a misconfiguration.
+    With no connected tenant in the body, the platform secret decides.
+    """
+    secrets = {_secret_for_schema(s) for s in schemas} if schemas else {meta_app_secret()}
+    if "" in secrets:
+        logger.error("WhatsApp webhook: no app secret configured (META_APP_SECRET) — request rejected")
+        return False
+    if len(secrets) > 1:
+        logger.error("WhatsApp webhook: one request reached tenants with different app secrets — rejected")
+    return all(signature_matches(body, signature, s) for s in secrets)
+
+
+@router.post("/whatsapp", summary="Receive inbound WhatsApp messages")
 async def receive_whatsapp_webhook(request: Request, background_tasks: BackgroundTasks):
     """
-    Receive and process inbound WhatsApp messages.
-
-    Meta sends a POST here for every message received by the WhatsApp Business Account.
-    We always return HTTP 200 — if we return any other status, Meta will retry the
-    same event up to 20 times over 24 hours, filling our DB with duplicates.
-
-    WHAT WE DO WITH EACH MESSAGE:
-      1. Verify the HMAC signature.
-      2. Parse the sender's phone number from the payload.
-      3. Find the tenant schema via WABA ID.
-      4. Check if phone is already a lead or contact.
-      5. If new: create a lead + send welcome message.
-      6. If existing lead: update status to "contacted" (they reached out again).
-      7. Save the message against the lead and notify the people who work on it.
+    401 for a bad or missing signature, so Meta's delivery dashboard shows the failure instead of
+    the events being lost quietly. 413 for an oversized body, 400 for a body that is not JSON.
+    Everything else gets 200 at once; saving runs in a background task.
     """
-    body = await request.body()
-    signature = request.headers.get("X-Hub-Signature-256", "")
-
-    if not _verify_whatsapp_signature(body, signature):
-        logger.warning("WhatsApp webhook: invalid HMAC signature — ignoring")
-        # Return 200 anyway to prevent Meta from retrying
-        return {"status": "ignored"}
+    body = await read_capped_body(request)
+    if body is None:
+        logger.warning("WhatsApp webhook: rejected oversized payload")
+        return JSONResponse(status_code=413, content={"detail": "Payload too large"})
+    signature = request.headers.get("X-Hub-Signature-256")
 
     try:
         data = json.loads(body)
-    except json.JSONDecodeError:
-        logger.warning("WhatsApp webhook: could not parse JSON body")
-        return {"status": "ignored"}
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        data = None
 
-    # Parse Meta's nested payload structure:
-    # entry[] → changes[] → value → messages[]
-    for entry in data.get("entry", []):
-        waba_id = entry.get("id", "")  # WhatsApp Business Account ID
-        schema = _get_schema_for_waba(waba_id)
-        if not schema:
-            logger.warning("WhatsApp webhook: no schema found for WABA %s — skipping", waba_id)
-            continue
+    routed = _routed_changes(data)
+    if not _signature_ok(body, signature, {schema for schema, _, _ in routed}):
+        logger.warning("WhatsApp webhook: invalid signature — rejected")
+        return JSONResponse(status_code=401, content={"detail": "Invalid signature"})
+    if data is None:
+        return JSONResponse(status_code=400, content={"detail": "Invalid JSON"})
 
-        for change in entry.get("changes", []):
-            value = change.get("value", {})
-            messages = value.get("messages", [])
+    for schema, waba_id, value in routed:
+        # Receipts (value.statuses) and template status changes are handled from Phase 3.
+        for msg in value.get("messages") or []:
+            sender_phone = msg.get("from", "")
+            if not sender_phone:
+                continue
+            msg_type = msg.get("type", "")
+            msg_text = msg.get("text", {}).get("body", "") if msg_type == "text" else ""
 
-            for msg in messages:
-                sender_phone = msg.get("from", "")
-                msg_type = msg.get("type", "")
-                msg_text = ""
-                if msg_type == "text":
-                    msg_text = msg.get("text", {}).get("body", "")
-
-                if not sender_phone:
-                    continue
-
-                # Build raw_payload to preserve the original WhatsApp message
-                raw_payload = {
-                    "source": "whatsapp_inbound",
-                    "waba_id": waba_id,
-                    "message_id": msg.get("id"),
-                    "message_type": msg_type,
-                    "message_text": msg_text,
-                    "timestamp": msg.get("timestamp"),
-                }
-
-                background_tasks.add_task(
-                    _process_whatsapp_lead,
-                    sender_phone,
-                    raw_payload,
-                    schema,
-                )
+            # Build raw_payload to preserve the original WhatsApp message
+            raw_payload = {
+                "source": "whatsapp_inbound",
+                "waba_id": waba_id,
+                "message_id": msg.get("id"),
+                "message_type": msg_type,
+                "message_text": msg_text,
+                "timestamp": msg.get("timestamp"),
+            }
+            background_tasks.add_task(_process_whatsapp_lead, sender_phone, raw_payload, schema)
 
     return {"status": "ok"}
 

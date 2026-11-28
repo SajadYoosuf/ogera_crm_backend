@@ -7,7 +7,7 @@ import pytest
 import config
 import database
 import isolation
-from routes import lead_whatsapp
+from routes import lead_whatsapp, webhooks
 from services import whatsapp_service
 
 
@@ -27,8 +27,10 @@ def test_the_app_was_imported_without_credentials():
     assert database.engine.url.get_backend_name() == "sqlite"
     assert (config.SMTP_HOST, config.SMTP_USER, config.SMTP_PASSWORD) == ("", "", "")
     assert config.FIREBASE_SERVICE_ACCOUNT_JSON == ""
-    for module in (lead_whatsapp, whatsapp_service):
-        assert (module.WHATSAPP_ACCESS_TOKEN, module.WHATSAPP_PHONE_NUMBER_ID) == ("", "")
+    assert (config.meta_app_id(), config.meta_app_secret(), config.meta_webhook_verify_token()) == ("", "", "")
+    # Sending and webhooks take credentials from the tenant's whatsapp_config row, never from env.
+    for module in (lead_whatsapp, webhooks, whatsapp_service):
+        assert not [name for name in vars(module) if name.startswith("WHATSAPP_")]
 
 
 def test_outside_connections_are_refused():
