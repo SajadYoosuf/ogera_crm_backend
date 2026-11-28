@@ -209,9 +209,26 @@ CREATE INDEX IF NOT EXISTS idx_wa_bc_rcpt_wamid ON whatsapp_broadcast_recipients
 -- DATA
 -- ============================================================================
 
--- C1. Admin and manager get the WhatsApp settings permission
-UPDATE roles SET permissions = permissions || '{"whatsapp_settings":"crud"}'::jsonb
- WHERE slug IN ('admin', 'manager');
+-- C1. Admin and manager get the WhatsApp settings permission.
+-- roles.permissions is jsonb on some tenant schemas (ventino) and json on others (nexus_demo), and
+-- json has no || operator, so the update is chosen by the column's type. The column keeps its type.
+DO $$
+DECLARE
+  perm_type text;
+BEGIN
+  SELECT data_type INTO perm_type
+    FROM information_schema.columns
+   WHERE table_schema = current_schema() AND table_name = 'roles' AND column_name = 'permissions';
+  IF perm_type = 'jsonb' THEN
+    UPDATE roles SET permissions = permissions || '{"whatsapp_settings":"crud"}'::jsonb
+     WHERE slug IN ('admin', 'manager');
+  ELSIF perm_type = 'json' THEN
+    UPDATE roles SET permissions = (permissions::jsonb || '{"whatsapp_settings":"crud"}'::jsonb)::json
+     WHERE slug IN ('admin', 'manager');
+  ELSE
+    RAISE EXCEPTION 'roles.permissions is %, expected json or jsonb', perm_type;
+  END IF;
+END $$;
 
 -- C2. One conversation per phone number that already has messages, linked to its lead
 INSERT INTO whatsapp_conversations (wa_phone, lead_id, last_message_at, last_inbound_at)

@@ -31,12 +31,18 @@ Phase 2. Web side: `ogera_crm_web/docs/changes/2026-11-28-whatsapp-phase2-permis
 - A role's access can now be changed in Settings → Team → role permissions ("WhatsApp settings" row on the web).
 - **nexus_demo:** its roles have no `whatsapp_settings` key (migration 006 was not run there), so after deploy
   its admin and manager get 403 on WhatsApp settings and templates. To give them access, run on live
-  (the same statement as 006 C1; not run by the agent):
+  (the column is `json` there, not `jsonb` as on ventino, so the cast is needed; not run by the agent):
 
   ```sql
-  UPDATE nexus_demo.roles SET permissions = permissions || '{"whatsapp_settings":"crud"}'::jsonb
+  UPDATE nexus_demo.roles
+     SET permissions = (permissions::jsonb || '{"whatsapp_settings":"crud"}'::jsonb)::json
    WHERE slug IN ('admin', 'manager');
   ```
+
+- **Migration 006, step C1 changed:** the one-line `roles.permissions || …::jsonb` update failed on nexus_demo
+  (its column is `json`, and `json` has no `||`). C1 is now a `DO` block that reads the column type and updates
+  it as `jsonb` or `json`, keeping the type. ventino is `jsonb`, so its result is unchanged; re-running the file
+  there is harmless. Running `006_whatsapp_and_tags.sql` on nexus_demo now passes C1.
 
 ## Verification
 
