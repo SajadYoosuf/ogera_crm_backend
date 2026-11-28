@@ -9,13 +9,15 @@ WhatsApp template router (Settings → WhatsApp Templates).
   POST   /whatsapp/templates/sync          — pull every template and its status from Meta
   DELETE /whatsapp/templates/{id}          — delete here and on Meta
 
-Same access as the connection settings: the "integrations" permission (r to view, u to change).
+Access: the role's "whatsapp_settings" permission, as the connection settings:
+r to view, c to save a new draft, u to edit, submit and sync, d to delete.
 """
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from auth import get_tenant_db, require_admin_or_manager
+from auth import get_tenant_db
 from models.employee import Employee
+from services.permissions import require_permission
 from schemas.whatsapp_template import (
     TemplateSyncResult,
     WhatsAppTemplateInput,
@@ -32,7 +34,7 @@ def list_templates(
     status: str | None = Query(None, description="Only this status, e.g. APPROVED"),
     search: str | None = Query(None, max_length=100),
     db: Session = Depends(get_tenant_db),
-    _: Employee = Depends(require_admin_or_manager),
+    _: Employee = Depends(require_permission("whatsapp_settings", "r")),
 ):
     rows = svc.list_templates(db, status, search)
     return WhatsAppTemplateList(items=[svc.to_response(r) for r in rows], total=len(rows))
@@ -40,12 +42,12 @@ def list_templates(
 
 # Fixed paths go before /{template_id} so "sync" is never read as an id.
 @router.post("/sync", response_model=TemplateSyncResult, summary="Sync templates from Meta")
-def sync_templates(db: Session = Depends(get_tenant_db), current_user: Employee = Depends(require_admin_or_manager)):
+def sync_templates(db: Session = Depends(get_tenant_db), current_user: Employee = Depends(require_permission("whatsapp_settings", "u"))):
     return svc.sync_from_meta(db, current_user.id)
 
 
 @router.get("/{template_id}", response_model=WhatsAppTemplateResponse, summary="Get one template")
-def get_template(template_id: int, db: Session = Depends(get_tenant_db), _: Employee = Depends(require_admin_or_manager)):
+def get_template(template_id: int, db: Session = Depends(get_tenant_db), _: Employee = Depends(require_permission("whatsapp_settings", "r"))):
     return svc.to_response(svc.get_or_404(db, template_id))
 
 
@@ -53,7 +55,7 @@ def get_template(template_id: int, db: Session = Depends(get_tenant_db), _: Empl
 def create_template(
     body: WhatsAppTemplateInput,
     db: Session = Depends(get_tenant_db),
-    current_user: Employee = Depends(require_admin_or_manager),
+    current_user: Employee = Depends(require_permission("whatsapp_settings", "c")),
 ):
     return svc.to_response(svc.create_draft(db, body, current_user.id))
 
@@ -63,16 +65,16 @@ def update_template(
     template_id: int,
     body: WhatsAppTemplateInput,
     db: Session = Depends(get_tenant_db),
-    _: Employee = Depends(require_admin_or_manager),
+    _: Employee = Depends(require_permission("whatsapp_settings", "u")),
 ):
     return svc.to_response(svc.update_template(db, svc.get_or_404(db, template_id), body))
 
 
 @router.post("/{template_id}/submit", response_model=WhatsAppTemplateResponse, summary="Send a draft to Meta for approval")
-def submit_template(template_id: int, db: Session = Depends(get_tenant_db), _: Employee = Depends(require_admin_or_manager)):
+def submit_template(template_id: int, db: Session = Depends(get_tenant_db), _: Employee = Depends(require_permission("whatsapp_settings", "u"))):
     return svc.to_response(svc.submit_template(db, svc.get_or_404(db, template_id)))
 
 
 @router.delete("/{template_id}", status_code=204, summary="Delete a template")
-def delete_template(template_id: int, db: Session = Depends(get_tenant_db), _: Employee = Depends(require_admin_or_manager)):
+def delete_template(template_id: int, db: Session = Depends(get_tenant_db), _: Employee = Depends(require_permission("whatsapp_settings", "d"))):
     svc.delete_template(db, svc.get_or_404(db, template_id))

@@ -354,3 +354,21 @@ def test_verify_rejects_a_wrong_token_or_missing_parameters(client, monkeypatch)
     assert _verify(client, "wrong").status_code == 403
     assert _verify(client, "").status_code == 400
     assert _verify(client, PLATFORM_VERIFY, mode="unsubscribe").status_code == 400
+
+
+# ── Phase 2: access ──────────────────────────────────────────────────────────
+
+def test_staff_cannot_send_the_welcome_to_a_lead_they_do_not_work(client, login, fake_meta):
+    _connect(welcome="welcome")
+    admin_h, _ = login("admin")
+    _, raj = login("raj")
+    anu_h, _ = login("anu")
+    with SessionLocal() as db:
+        source_id = db.scalars(select(LeadSource.id).where(LeadSource.slug == "website")).one()
+    r = client.post("/leads?allow_duplicate=false", headers=admin_h,
+                    json={"first_name": "Asha", "phone": next(_PHONES), "source_id": source_id, "assigned_to": raj["id"]})
+    assert r.status_code == 201, r.text
+    sent_before = len(fake_meta)  # the automatic welcome on create
+
+    assert client.post(f"/leads/{r.json()['id']}/send-whatsapp", headers=anu_h).status_code == 403
+    assert len(fake_meta) == sent_before

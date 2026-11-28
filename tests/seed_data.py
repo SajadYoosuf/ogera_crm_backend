@@ -52,14 +52,15 @@ def seed(db) -> None:
             db.add(Role(slug=slug, name=slug.replace("_", " ").title()))
     db.flush()
 
-    # Production gets these from scripts/migrations/002 and 003: admin has every module,
-    # manager is a head role (sees all records) with WhatsApp integrations read and update.
-    # Without them, every permission-checked route answers 403, admin included.
+    # Production gets these from scripts/migrations/002, 003 and 006: admin has every module,
+    # manager is a head role (sees all records) with integrations read and update, and both have
+    # full WhatsApp settings (006). Without them, every permission-checked route answers 403.
     for slug, perms, see_all in (
         ("admin", {m: "crud" for m in ("leads", "contacts", "employees", "settings", "team",
-                                        "integrations", "lead_statuses", "company")}, True),
+                                        "integrations", "lead_statuses", "company", "whatsapp_settings")}, True),
         ("manager", {"leads": "crud", "contacts": "crud", "employees": "crud", "settings": "r",
-                     "team": "", "integrations": "ru", "lead_statuses": "", "company": ""}, True),
+                     "team": "", "integrations": "ru", "lead_statuses": "", "company": "",
+                     "whatsapp_settings": "crud"}, True),
     ):
         role = db.scalar(select(Role).where(Role.slug == slug))
         if role is not None:

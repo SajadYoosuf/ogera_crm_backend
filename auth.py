@@ -126,7 +126,7 @@ def get_current_user(credentials=Depends(security)):
             # raises ValueError when you set an attribute that is not a declared field.
             object.__setattr__(employee, "_tenant_schema", tenant_schema)
             object.__setattr__(employee, "_role_slug", role_slug)
-            # services/permissions.can() reads this: {"integrations": "ru", ...} from the role row.
+            # services/permissions.can() reads this: {"whatsapp_settings": "crud", ...} from the role row.
             object.__setattr__(employee, "_permissions", role_permissions)
             object.__setattr__(employee, "role_slug", role_slug)
             object.__setattr__(employee, "_db", db)

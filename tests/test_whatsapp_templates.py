@@ -337,6 +337,19 @@ def test_permissions(client, login):
     assert client.get("/whatsapp/templates").status_code in (401, 403)
 
 
+def test_template_actions_follow_their_permission_letter(client, login):
+    from sqlalchemy import select as _select
+    from models import Role
+    with SessionLocal() as db:
+        role = db.scalar(_select(Role).where(Role.slug == "sales_executive"))
+        role.permissions = {**(role.permissions or {}), "whatsapp_settings": "r"}
+        db.commit()
+    sales, _ = login("anu")
+    assert client.get("/whatsapp/templates", headers=sales).status_code == 200          # r
+    assert client.post("/whatsapp/templates", headers=sales, json=tpl()).status_code == 403  # needs c
+    assert client.post("/whatsapp/templates/sync", headers=sales).status_code == 403    # needs u
+
+
 # ── Meta webhook ───────────────────────────────────────────────────────────────
 
 def status_event(**over):

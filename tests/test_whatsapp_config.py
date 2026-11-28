@@ -5,7 +5,7 @@ Rules checked here:
   - secrets are stored encrypted and never appear in any response
   - leaving a secret blank on update keeps the saved one
   - changing the account resets the connection status
-  - roles without "integrations" update permission cannot read-modify the settings
+  - access follows the role's "whatsapp_settings" permission, not the role name
   - a WABA id cannot be claimed by two tenants
 """
 import base64
@@ -245,6 +245,44 @@ def test_permissions_manager_can_view_and_update_but_sales_cannot_touch_it(clien
     assert client.get("/whatsapp/config", headers=sales).status_code == 403
     assert client.put("/whatsapp/config", headers=sales, json=BODY).status_code == 403
     assert client.delete("/whatsapp/config", headers=sales).status_code == 403
+
+
+def _set_whatsapp_permission(slug: str, letters: str | None):
+    """Give a role this whatsapp_settings value (None = remove the key), as an admin would in Settings → Team."""
+    from models import Role
+    with SessionLocal() as db:
+        role = db.scalar(select(Role).where(Role.slug == slug))
+        perms = dict(role.permissions or {})
+        if letters is None:
+            perms.pop("whatsapp_settings", None)
+        else:
+            perms["whatsapp_settings"] = letters
+        role.permissions = perms
+        db.commit()
+
+
+def test_access_follows_the_permission_key_not_the_role_name(client, login):
+    # A manager whose role has no whatsapp_settings key is refused, although manager is a head role
+    _set_whatsapp_permission("manager", None)
+    manager, _ = login("manager")
+    assert client.get("/whatsapp/config", headers=manager).status_code == 403
+
+    # A sales role given read only can view but not change anything
+    _set_whatsapp_permission("sales_executive", "r")
+    sales, _ = login("anu")
+    assert client.get("/whatsapp/config", headers=sales).status_code == 200
+    assert client.put("/whatsapp/config", headers=sales, json=BODY).status_code == 403
+    assert client.post("/whatsapp/config/rotate-verify-token", headers=sales).status_code == 403
+    assert client.delete("/whatsapp/config", headers=sales).status_code == 403
+
+
+def test_update_without_delete_cannot_disconnect(client, login):
+    admin, _ = login("admin")
+    assert client.put("/whatsapp/config", headers=admin, json=BODY).status_code == 200
+    _set_whatsapp_permission("manager", "ru")
+    manager, _ = login("manager")
+    assert client.put("/whatsapp/config", headers=manager, json={**BODY, "access_token": None}).status_code == 200
+    assert client.delete("/whatsapp/config", headers=manager).status_code == 403
 
 
 def test_requires_login(client):

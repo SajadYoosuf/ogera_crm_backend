@@ -543,6 +543,7 @@ def send_whatsapp(lead_id: int, current_user: Employee = Depends(get_current_use
     db = current_user._db
     try:
         lead = lead_svc.get_lead(db, lead_id)
+        ensure_can_work_lead(current_user, lead)  # staff: only leads they work, as the inbox reply
         try:
             send_welcome(db, lead)
         except WelcomeNotSent as exc:
