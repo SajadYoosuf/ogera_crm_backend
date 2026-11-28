@@ -49,3 +49,4 @@ professionals_*.json
 
 # ---- Uploaded files (company logo) ----
 uploads/
+.vercel

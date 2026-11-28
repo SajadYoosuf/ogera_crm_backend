@@ -22,9 +22,6 @@ from .dealer_profile import DealerProfile
 from .password_reset import PasswordResetCode
 from .notification import Notification
 from .fcm_device import FcmDevice
-from .staff_location import StaffLocation
-from .staff_location_history import StaffLocationHistory
-
 __all__ = [
     "Lead",
     "Interaction",
@@ -50,6 +47,4 @@ __all__ = [
     "PasswordResetCode",
     "Notification",
     "FcmDevice",
-    "StaffLocation",
-    "StaffLocationHistory",
 ]

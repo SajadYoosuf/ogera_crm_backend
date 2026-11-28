@@ -1,1 +1,0 @@
-SELECT id, name, slug, is_active FROM ventino.roles ORDER BY id;
