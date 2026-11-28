@@ -17,6 +17,7 @@ import os
 from sqlalchemy import BigInteger, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
+from config import meta_api_version
 from database import Base
 
 # SQLite (used by tests) does not support named schemas.
@@ -31,7 +32,7 @@ class WhatsAppConfig(Base):
     waba_id: Mapped[str] = mapped_column(String(50))
     app_id: Mapped[str | None] = mapped_column(String(50))
     business_id: Mapped[str | None] = mapped_column(String(50))
-    api_version: Mapped[str] = mapped_column(String(10), default="v21.0")
+    api_version: Mapped[str] = mapped_column(String(10), default=meta_api_version)
     access_token_enc: Mapped[str] = mapped_column(Text)
     app_secret_enc: Mapped[str | None] = mapped_column(Text)
     verify_token: Mapped[str] = mapped_column(String(100))

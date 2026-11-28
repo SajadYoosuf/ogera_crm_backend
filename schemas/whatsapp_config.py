@@ -32,7 +32,7 @@ class WhatsAppConfigResponse(BaseModel):
     waba_id: str | None = None
     app_id: str | None = None
     business_id: str | None = None
-    api_version: str = "v21.0"
+    api_version: str = Field(default_factory=meta_api_version)
     has_access_token: bool = False
     access_token_hint: str | None = None
     has_app_secret: bool = False

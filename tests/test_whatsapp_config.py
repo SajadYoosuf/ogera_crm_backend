@@ -98,7 +98,24 @@ def test_unconfigured_tenant_gets_an_empty_config_with_a_webhook_url(client, log
     headers, _ = login("admin")
     body = client.get("/whatsapp/config", headers=headers).json()
     assert body["configured"] is False
-    assert body["webhook_url"].endswith("/webhooks/whatsapp")
+    # The route is mounted under /api/v1; the URL shown for Meta must say so
+    assert body["webhook_url"] == "http://testserver/api/v1/webhooks/whatsapp"
+    assert body["api_version"] == "v25.0"
+
+
+@pytest.mark.parametrize("public_url", ["https://api.example.com", "https://api.example.com/", "https://api.example.com/api/v1"])
+def test_webhook_url_uses_the_public_address_with_one_api_prefix(client, login, monkeypatch, public_url):
+    monkeypatch.setattr("routes.whatsapp_config.PUBLIC_API_URL", public_url)
+    headers, _ = login("admin")
+    body = client.get("/whatsapp/config", headers=headers).json()
+    assert body["webhook_url"] == "https://api.example.com/api/v1/webhooks/whatsapp"
+
+
+def test_a_new_connection_defaults_to_a_supported_api_version(client, login):
+    headers, _ = login("admin")
+    response = client.put("/whatsapp/config", headers=headers, json=BODY)  # BODY has no api_version
+    assert response.status_code == 200, response.text
+    assert response.json()["api_version"] == "v25.0"
 
 
 def test_save_stores_secrets_encrypted_and_never_returns_them(client, login):

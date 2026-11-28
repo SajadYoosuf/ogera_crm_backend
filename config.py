@@ -55,7 +55,8 @@ NOTIF_INACTIVITY_HOURS = int(os.getenv("NOTIF_INACTIVITY_HOURS", "48"))
 NOTIF_DIGEST_HOUR = int(os.getenv("NOTIF_DIGEST_HOUR", "8"))
 # Set NOTIF_DIGEST_ENABLED=false to disable the daily digest entirely
 NOTIF_DIGEST_ENABLED = os.getenv("NOTIF_DIGEST_ENABLED", "true").lower() == "true"
-# Public base URL of this API, used for the WhatsApp webhook URL shown in Settings. Empty = the request's host.
+# Public address of this API (scheme + host, e.g. https://api.example.com; a trailing /api/v1 is fine), used for
+# the WhatsApp Callback URL shown in Settings. Empty = the request's host, which behind a proxy may show http.
 PUBLIC_API_URL = os.getenv("PUBLIC_API_URL", "").strip()
 
 
@@ -88,5 +89,9 @@ def meta_webhook_verify_token() -> str:
 
 
 def meta_api_version() -> str:
-    """Graph API version for a new connection. A saved connection uses its own api_version."""
-    return _env("META_API_VERSION", default="v21.0")
+    """
+    Graph API version for a new connection. A saved connection uses its own api_version.
+    Meta keeps a version about two years: v21.0 ends 21 January 2027, v25.0 ends 29 July 2028
+    (developers.facebook.com/documentation/development/graph-api/changelog).
+    """
+    return _env("META_API_VERSION", default="v25.0")  # supported until 29 July 2028

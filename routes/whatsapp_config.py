@@ -24,8 +24,17 @@ router = APIRouter(prefix="/whatsapp/config", tags=["whatsapp-config"])
 
 
 def _webhook_url(request: Request) -> str:
-    base = PUBLIC_API_URL or str(request.base_url)
-    return f"{base.rstrip('/')}/webhooks/whatsapp"
+    """
+    The Callback URL to paste into Meta. The path comes from the app's own routing, so it always
+    carries the /api/v1 prefix the webhook is mounted under. PUBLIC_API_URL may be given with or
+    without that prefix.
+    """
+    path = str(request.app.url_path_for("receive_whatsapp_webhook"))  # /api/v1/webhooks/whatsapp
+    base = (PUBLIC_API_URL or str(request.base_url)).rstrip("/")
+    prefix = path[: -len("/webhooks/whatsapp")]  # /api/v1
+    if prefix and base.endswith(prefix):
+        base = base[: -len(prefix)]
+    return f"{base}{path}"
 
 
 @router.get("", response_model=WhatsAppConfigResponse, summary="Get WhatsApp connection settings")
