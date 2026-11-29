@@ -79,8 +79,15 @@ def get_or_create(
             conv = db.scalar(select(WhatsAppConversation).where(WhatsAppConversation.wa_phone == wa_phone))
         else:
             created = True
-    if lead_id and not conv.lead_id:
-        conv.lead_id = lead_id
+    if lead_id:
+        if not conv.lead_id:
+            conv.lead_id = lead_id
+        elif conv.lead_id != lead_id:
+            # The conversation may still point at a soft-deleted lead.  Replace the
+            # stale link so the inbox shows the current live lead going forward.
+            stale = db.scalar(select(Lead).where(Lead.id == conv.lead_id).limit(1))
+            if stale is None or stale.deleted_at is not None:
+                conv.lead_id = lead_id
     if contact_id and not conv.contact_id:
         conv.contact_id = contact_id
     if profile_name:
