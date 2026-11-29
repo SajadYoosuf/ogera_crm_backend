@@ -248,6 +248,15 @@ def process_inbound_message(schema: str, waba_id: str, message: dict, profile_na
             _notify(db, lead, contact, wa_number(phone), content["text"])
             db.commit()
             lead_id = lead.id if lead else None
+            if row.media_id:
+                try:
+                    from services.whatsapp_config_service import get_credentials
+                    from services.whatsapp_media import cache_media
+                    wa_creds = get_credentials(db, schema)
+                    cache_media(db, row, wa_creds)
+                    db.commit()
+                except Exception:
+                    logger.warning("Media cache skipped for message %s", row.id, exc_info=True)
         if created_lead and lead_id:
             send_lead_welcome(lead_id, schema)  # opens its own session
     except Exception:

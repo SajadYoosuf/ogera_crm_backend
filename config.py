@@ -95,3 +95,29 @@ def meta_api_version() -> str:
     (developers.facebook.com/documentation/development/graph-api/changelog).
     """
     return _env("META_API_VERSION", default="v25.0")  # supported until 29 July 2028
+
+
+# ── Hostinger file storage for WhatsApp media (Phase 5) ───────────────────────
+# Media downloaded from Meta is uploaded here so it stays accessible after Meta's
+# 24-hour CDN expiry. Files land at public_html/wa-media/ and are served publicly.
+
+def hostinger_api_key() -> str:
+    return _env("HOSTINGER_API_KEY")
+
+
+def hostinger_username() -> str:
+    return _env("HOSTINGER_USERNAME")
+
+
+def hostinger_domain() -> str:
+    return _env("HOSTINGER_DOMAIN")
+
+
+def hostinger_media_path() -> str:
+    """Subdirectory under public_html where media files are stored."""
+    return _env("HOSTINGER_MEDIA_PATH", default="wa-media")
+
+
+def hostinger_media_base_url() -> str:
+    """Public base URL that serves public_html content, e.g. https://media.example.com"""
+    return _env("HOSTINGER_MEDIA_BASE_URL").rstrip("/")

@@ -20,6 +20,7 @@ import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
@@ -37,6 +38,8 @@ from services import whatsapp_conversations as conv_svc
 from services.whatsapp_config_service import get_credentials
 from services.whatsapp_meta import MetaApiError, send_reaction_message
 from services.whatsapp_send import send_in_conversation
+from services.whatsapp_config_service import get_credentials as get_wa_creds
+from services.whatsapp_media import cache_media
 
 logger = logging.getLogger(__name__)
 
@@ -288,3 +291,63 @@ def react_to_message(
         row.employee_id = current_user.id
     db.commit()
     return {"ok": True}
+
+
+@router.get("/{conversation_id}/messages/{message_id}/media")
+def get_message_media(
+    conversation_id: int,
+    message_id: int,
+    current_user: Employee = Depends(get_current_user),
+    db: Session = Depends(get_tenant_db),
+):
+    """
+    Fallback media proxy for messages whose media_path is not yet cached.
+    If media_path is set, redirects there. Otherwise re-fetches from Meta
+    and returns a redirect to Meta's temporary CDN URL.
+    """
+    conv = db.get(WhatsAppConversation, conversation_id)
+    if not conv:
+        raise HTTPException(404, detail="Conversation not found.")
+    msg = db.scalar(
+        select(WhatsAppMessage).where(
+            WhatsAppMessage.id == message_id,
+            WhatsAppMessage.conversation_id == conversation_id,
+        )
+    )
+    if not msg:
+        raise HTTPException(404, detail="Message not found.")
+    if not msg.media_id:
+        raise HTTPException(404, detail="This message has no media.")
+
+    if msg.media_path:
+        return RedirectResponse(url=msg.media_path)
+
+    # Try to cache now and serve the result.
+    try:
+        schema = getattr(db.get_bind(), "url", None)
+        schema_name = getattr(schema, "database", None) or ""
+        wa_creds = get_wa_creds(db, schema_name)
+        cache_media(db, msg, wa_creds)
+        db.commit()
+    except Exception:
+        pass
+
+    if msg.media_path:
+        return RedirectResponse(url=msg.media_path)
+
+    # Last resort: redirect to Meta's temporary CDN URL.
+    import httpx as _httpx
+    try:
+        creds = get_wa_creds(db, getattr(db.get_bind(), "url", None) and db.get_bind().url.database or "")
+        r = _httpx.get(
+            f"{creds.base_url}/{msg.media_id}",
+            headers={"Authorization": f"Bearer {creds.access_token}"},
+            timeout=10.0,
+        )
+        cdn_url = r.json().get("url") if r.status_code == 200 else None
+    except Exception:
+        cdn_url = None
+
+    if not cdn_url:
+        raise HTTPException(503, detail="Media is not available yet. Try again in a moment.")
+    return RedirectResponse(url=cdn_url)

@@ -234,6 +234,7 @@ def to_message(msg: WhatsAppMessage, reactions: list[WhatsAppMessageReaction], r
         "media_mime": msg.media_mime,
         "media_filename": msg.media_filename,
         "has_media": bool(msg.media_id),
+        "media_url": msg.media_path,
         "sent_by": msg.sent_by,
         "status": msg.status,
         "is_read": msg.direction != "in" or msg.status == "read",
