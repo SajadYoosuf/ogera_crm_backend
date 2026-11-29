@@ -101,6 +101,11 @@ def meta_api_version() -> str:
 # Media downloaded from Meta is uploaded here so it stays accessible after Meta's
 # 24-hour CDN expiry. Files land at public_html/wa-media/ and are served publicly.
 
+def meta_es_config_id() -> str:
+    """Embedded Signup v4 config id (from the Meta App Dashboard → WhatsApp → Embedded Signup)."""
+    return _env("META_ES_CONFIG_ID")
+
+
 def hostinger_api_key() -> str:
     return _env("HOSTINGER_API_KEY")
 

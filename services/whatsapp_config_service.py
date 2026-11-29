@@ -15,6 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
+from config import meta_app_id, meta_app_secret, meta_api_version, meta_es_config_id
 from database import get_public_db_ctx
 from models.whatsapp_config import WhatsAppConfig, WhatsAppTenantMap
 from schemas.whatsapp_config import WhatsAppConfigResponse, WhatsAppConfigUpdate
@@ -303,3 +304,120 @@ def subscribe_app(db: Session) -> tuple[bool, str]:
     if resp.status_code != 200:
         return False, _meta_error(resp)
     return True, "Subscribed"
+
+
+def embedded_signup_connect(db: Session, schema: str, code: str, employee_id: int) -> WhatsAppConfig:
+    """
+    Exchange the Embedded Signup v4 authorization code for credentials and save them.
+
+    Flow:
+      1. Exchange code → user access token (GET /oauth/access_token)
+      2. Get the WABA id from the token's granted scopes (GET /me/whatsapp_business_accounts)
+      3. Get the phone number id from the WABA (GET /{waba_id}/phone_numbers)
+      4. Save everything and auto-subscribe.
+
+    Raises HTTPException on any Meta error so the route can return a clean 400/502.
+    """
+    app_id = meta_app_id()
+    app_secret_val = meta_app_secret()
+    api_version = meta_api_version()
+    if not app_id or not app_secret_val:
+        raise HTTPException(
+            status_code=503,
+            detail="Embedded Signup is not configured on this server (META_APP_ID / META_APP_SECRET missing).",
+        )
+
+    base = f"{GRAPH_URL}/{api_version}"
+
+    try:
+        with httpx.Client(timeout=META_TIMEOUT) as client:
+            # 1. Exchange code for user access token
+            token_resp = client.get(
+                f"{GRAPH_URL}/oauth/access_token",
+                params={
+                    "client_id": app_id,
+                    "client_secret": app_secret_val,
+                    "code": code,
+                },
+            )
+            if token_resp.status_code != 200:
+                raise HTTPException(status_code=400, detail=f"Code exchange failed: {_meta_error(token_resp)}")
+            token_data = token_resp.json()
+            user_token = token_data.get("access_token")
+            if not user_token:
+                raise HTTPException(status_code=400, detail="Meta did not return an access token for this code.")
+
+            headers = {"Authorization": f"Bearer {user_token}"}
+
+            # 2. List WABA ids granted to this user token
+            wabas_resp = client.get(
+                f"{base}/me/whatsapp_business_accounts",
+                params={"fields": "id,name"},
+                headers=headers,
+            )
+            if wabas_resp.status_code != 200:
+                raise HTTPException(status_code=502, detail=f"Could not read WhatsApp Business Account: {_meta_error(wabas_resp)}")
+            wabas = wabas_resp.json().get("data", [])
+            if not wabas:
+                raise HTTPException(status_code=400, detail="No WhatsApp Business Account found for this connection. Complete the Meta sign-up flow again.")
+            waba_id = wabas[0]["id"]
+
+            # 3. Get the first phone number id registered on this WABA
+            phones_resp = client.get(
+                f"{base}/{waba_id}/phone_numbers",
+                params={"fields": "id,display_phone_number,verified_name,quality_rating"},
+                headers=headers,
+            )
+            if phones_resp.status_code != 200:
+                raise HTTPException(status_code=502, detail=f"Could not read phone numbers: {_meta_error(phones_resp)}")
+            phones = phones_resp.json().get("data", [])
+            if not phones:
+                raise HTTPException(status_code=400, detail="No phone number found on this WhatsApp Business Account.")
+            phone = phones[0]
+            phone_number_id = phone["id"]
+
+    except HTTPException:
+        raise
+    except httpx.HTTPError as exc:
+        logger.warning("Embedded Signup connect could not reach Meta: %s", exc)
+        raise HTTPException(status_code=502, detail="Could not reach Meta. Try again in a moment.")
+
+    # 4. Save — reuse _sync_tenant_map so inbound routing is updated
+    old_waba = None
+    cfg = get_config(db)
+    if cfg is not None:
+        old_waba = cfg.waba_id
+
+    _sync_tenant_map(schema, waba_id, phone_number_id, old_waba)
+
+    if cfg is None:
+        cfg = WhatsAppConfig(verify_token=_new_verify_token(), status="disconnected")
+        db.add(cfg)
+
+    cfg.phone_number_id = phone_number_id
+    cfg.waba_id = waba_id
+    cfg.app_id = app_id
+    cfg.api_version = api_version
+    cfg.access_token_enc = _encrypt_or_500(user_token)
+    cfg.connection_mode = "embedded"
+    cfg.display_phone_number = phone.get("display_phone_number")
+    cfg.verified_name = phone.get("verified_name")
+    cfg.quality_rating = phone.get("quality_rating")
+    cfg.status = "connected"
+    cfg.connected_at = _now()
+    cfg.last_error = None
+    cfg.updated_by = employee_id
+    db.commit()
+    db.refresh(cfg)
+
+    # 5. Auto-subscribe (best-effort — don't fail the whole connect on a subscription error)
+    try:
+        with httpx.Client(timeout=META_TIMEOUT) as client:
+            client.post(
+                f"{base}/{waba_id}/subscribed_apps",
+                headers={"Authorization": f"Bearer {user_token}"},
+            )
+    except httpx.HTTPError:
+        pass  # the user can retry subscription from Settings
+
+    return cfg

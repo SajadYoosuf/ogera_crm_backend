@@ -19,7 +19,7 @@ from auth import get_tenant_db
 from config import PUBLIC_API_URL
 from models.employee import Employee
 from services.permissions import require_permission
-from schemas.whatsapp_config import WhatsAppConfigResponse, WhatsAppConfigUpdate, WhatsAppTestResult
+from schemas.whatsapp_config import WhatsAppConfigResponse, WhatsAppConfigUpdate, WhatsAppTestResult, EmbeddedSignupRequest
 from services import whatsapp_config_service as svc
 
 router = APIRouter(prefix="/whatsapp/config", tags=["whatsapp-config"])
@@ -72,6 +72,17 @@ def subscribe(db: Session = Depends(get_tenant_db), _: Employee = Depends(requir
 @router.post("/rotate-verify-token", response_model=WhatsAppConfigResponse, summary="Generate a new verify token")
 def rotate_verify_token(request: Request, db: Session = Depends(get_tenant_db), _: Employee = Depends(require_permission("whatsapp_settings", "u"))):
     return svc.to_response(svc.rotate_verify_token(db), _webhook_url(request))
+
+
+@router.post("/embedded-signup", response_model=WhatsAppConfigResponse, summary="Connect via Meta Embedded Signup v4")
+def embedded_signup(
+    body: EmbeddedSignupRequest,
+    request: Request,
+    db: Session = Depends(get_tenant_db),
+    current_user: Employee = Depends(require_permission("whatsapp_settings", "u")),
+):
+    cfg = svc.embedded_signup_connect(db, current_user._tenant_schema, body.code, current_user.id)
+    return svc.to_response(cfg, _webhook_url(request))
 
 
 @router.delete("", status_code=204, summary="Disconnect WhatsApp and delete the stored credentials")

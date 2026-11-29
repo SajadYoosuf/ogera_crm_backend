@@ -52,3 +52,8 @@ class WhatsAppTestResult(BaseModel):
     status: str
     detail: str
     config: WhatsAppConfigResponse
+
+
+class EmbeddedSignupRequest(BaseModel):
+    """Authorization code returned by the Meta Embedded Signup v4 dialog."""
+    code: Annotated[str, Field(min_length=1, max_length=2000)]
