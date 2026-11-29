@@ -26,6 +26,7 @@ from .dealer_profile import DealerProfile
 from .password_reset import PasswordResetCode
 from .notification import Notification
 from .fcm_device import FcmDevice
+from .whatsapp_quick_reply import WhatsAppQuickReply
 __all__ = [
     "Lead",
     "Interaction",
@@ -55,4 +56,5 @@ __all__ = [
     "PasswordResetCode",
     "Notification",
     "FcmDevice",
+    "WhatsAppQuickReply",
 ]
