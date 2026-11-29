@@ -34,6 +34,8 @@ from models.whatsapp_message_reaction import WhatsAppMessageReaction
 import services.lead_service as lead_svc
 from services.lead_access import ensure_is_head
 from services import whatsapp_conversations as conv_svc
+from services.whatsapp_config_service import get_credentials
+from services.whatsapp_meta import MetaApiError, send_reaction_message
 from services.whatsapp_send import send_in_conversation
 
 logger = logging.getLogger(__name__)
@@ -53,6 +55,11 @@ class ReplyBody(BaseModel):
     message: str | None = Field(None, max_length=4096)
     template_name: str | None = Field(None, max_length=512)
     template_params: list[str] = []
+    reply_to_wamid: str | None = Field(None, max_length=512)
+
+
+class ReactBody(BaseModel):
+    emoji: str = Field("", max_length=16)
 
 
 def _base_query():
@@ -178,6 +185,7 @@ def send_message(
     msg = send_in_conversation(
         db, conv, employee_id=current_user.id, message=body.message,
         template_name=body.template_name, template_params=body.template_params,
+        reply_to_wamid=body.reply_to_wamid,
     )
     db.commit()
     db.refresh(msg)
@@ -236,3 +244,47 @@ def assign(
     conv.updated_at = conv_svc.now()
     db.commit()
     return _summary(db, conv)
+
+
+@router.post("/{conversation_id}/messages/{wamid}/react", summary="Set or clear the agent's emoji on a message")
+def react_to_message(
+    conversation_id: int,
+    wamid: str,
+    body: ReactBody,
+    db: Session = Depends(get_tenant_db),
+    current_user: Employee = Depends(get_current_user),
+):
+    conv = _one(db, current_user, conversation_id)
+    target = db.scalar(
+        select(WhatsAppMessage).where(
+            WhatsAppMessage.wamid == wamid,
+            WhatsAppMessage.conversation_id == conv.id,
+        )
+    )
+    if target is None:
+        raise HTTPException(404, detail="Message not found in this conversation")
+    emoji = body.emoji.strip()[:16]
+    creds = get_credentials(db)
+    try:
+        send_reaction_message(creds=creds, to=conv.wa_phone, message_id=wamid, emoji=emoji)
+    except MetaApiError as exc:
+        logger.warning("WhatsApp reaction failed in conversation %s: HTTP %s code %s", conv.id, exc.http_status, exc.code)
+        raise HTTPException(502, detail=f"WhatsApp did not send the reaction: {exc.message}")
+    row = db.scalar(
+        select(WhatsAppMessageReaction).where(
+            WhatsAppMessageReaction.message_id == target.id,
+            WhatsAppMessageReaction.direction == "out",
+        )
+    )
+    if not emoji:
+        if row is not None:
+            db.delete(row)
+    elif row is None:
+        db.add(WhatsAppMessageReaction(
+            message_id=target.id, emoji=emoji, direction="out", employee_id=current_user.id,
+        ))
+    else:
+        row.emoji = emoji
+        row.employee_id = current_user.id
+    db.commit()
+    return {"ok": True}

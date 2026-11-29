@@ -132,6 +132,22 @@ def send_text_message(
     return _post_message(creds, body)
 
 
+def send_reaction_message(
+    *, creds: WhatsAppCredentials, to: str, message_id: str, emoji: str
+) -> MetaSendResult:
+    """
+    Set (or clear) the agent's emoji on a message. Pass an empty string to remove the existing reaction.
+    Meta requires the target message's wamid and the recipient's phone number.
+    """
+    body: dict = {
+        "messaging_product": "whatsapp",
+        **recipient_fields(to),
+        "type": "reaction",
+        "reaction": {"message_id": message_id, "emoji": emoji},
+    }
+    return _post_message(creds, body)
+
+
 def send_template_message(
     *,
     creds: WhatsAppCredentials,
