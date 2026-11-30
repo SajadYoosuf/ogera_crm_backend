@@ -70,7 +70,7 @@ class Contact(Base):
     phone_alt: Mapped[str | None] = mapped_column(String(20))
 
     # --- Location fields ---
-    # Optional at creation; required for the contact to become verified
+    # Optional
     district: Mapped[str | None] = mapped_column(String(80))
     address: Mapped[str | None] = mapped_column(String(255))
 

@@ -231,8 +231,6 @@ class ContactResponse(ContactBase):
 
     # Must be set by the route after model_validate (not auto-populated)
     referrals_count: int = 0
-    is_verified: bool = False
-    missing_fields: list[str] = []
 
     # Populated from the DB column (from_attributes=True handles this automatically)
     notes: str | None = None
@@ -263,7 +261,7 @@ class ContactListItem(BaseModel):
         ContactResponse is rich (includes full profile, referral chain, all timestamps).
         Loading all that data for every row in a list of 100 contacts would be slow
         and wasteful. This slim schema includes only what a list card or table row
-        needs: identity, type-specific headline fields, current stage, and verification.
+        needs: identity, type-specific headline fields, and current stage.
 
     TYPE-SPECIFIC FIELDS:
         Some fields only apply to one type and will be None for others:
@@ -293,9 +291,6 @@ class ContactListItem(BaseModel):
     # Branch code of the employee who created the contact; None when unknown
     created_by_branch: str | None = None
     created_at: datetime.datetime
-    # Computed on read: True when all required fields for the contact type are filled
-    is_verified: bool = False
-    missing_fields: list[str] = []
 
 
 class PipelineStageItem(BaseModel):

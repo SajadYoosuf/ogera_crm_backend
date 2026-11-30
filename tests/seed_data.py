@@ -3,6 +3,7 @@ import models
 import settings_catalog
 from auth import get_password_hash
 from models import Employee, LeadSource, EmployeeLookup, Tenant
+from models.contact_field_definition import ContactFieldDefinition
 
 PASSWORD = "Passw0rd!"
 
@@ -93,5 +94,27 @@ def seed(db) -> None:
         db.add(EmployeeLookup(email=email_of(key), tenant_id=1))
     for name, slug in LEAD_SOURCES:
         db.add(LeadSource(name=name, slug=slug))
+
+    # Contact field definitions — the import analyzer reads these to map and validate
+    # profile columns. Without them, columns like "House stage" map to field=null and
+    # no value validation runs. Options must match settings_catalog DEFAULT_ENUMS values.
+    _field_defs = [
+        ContactFieldDefinition(entity_type="consumer", field_name="house_stage",
+                               field_label="House Stage", field_type="dropdown",
+                               options=["ready", "under_construction", "renovation"],
+                               sort_order=1),
+        ContactFieldDefinition(entity_type="consumer", field_name="tank_type",
+                               field_label="Tank Type", field_type="dropdown",
+                               options=["plastic", "steel", "fiber", "pvc"],
+                               sort_order=2),
+        ContactFieldDefinition(entity_type="partner", field_name="partner_type",
+                               field_label="Partner Type", field_type="dropdown",
+                               options=["plumber", "contractor", "builder",
+                                        "electrician", "interior_designer"],
+                               sort_order=1),
+    ]
+    for fd in _field_defs:
+        db.add(fd)
+
     db.commit()
     settings_catalog.seed_defaults(db)  # dropdown options and pipeline stages

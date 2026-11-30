@@ -36,7 +36,6 @@ from phone_utils import phone_key
 MAX_ROWS = 5000
 MAX_BYTES = 5 * 1024 * 1024
 HEADER_SCAN_ROWS = 10
-MISSING_DISTRICT = None  # district is optional at creation; required for verification
 
 # ── Core contact-table columns (same for every tenant) ────────────────────────
 # Profile fields (house_stage, tank_type, partner_type, work_area, …) are NOT
@@ -430,8 +429,6 @@ def analyze(
 
         # ── Name ──────────────────────────────────────────────────────────────
         out["name"] = (d.get("name") or "")[:150] or None
-        if not out["name"]:
-            r.warn("Name is missing; contact will be unverified")
 
         # ── Phone ─────────────────────────────────────────────────────────────
         phone = normalize_phone(d.get("phone", ""))
@@ -458,9 +455,6 @@ def analyze(
 
         # ── Location fields ───────────────────────────────────────────────────
         out["district"] = (d.get("district") or None) and d["district"][:80]
-        if not out["district"]:
-            out["district"] = MISSING_DISTRICT
-            r.warn("District is missing; contact will be unverified")
         out["address"] = (d.get("address") or None) and d["address"][:255]
         out["notes"] = d.get("notes") or None
 

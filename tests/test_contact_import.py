@@ -166,7 +166,8 @@ def test_analyze_invalid_house_stage_warns(client, login, lead_source_id):
     assert any(row["status"] == "warning" and "stage" in " ".join(row["issues"]).lower() for row in rows)
 
 
-def test_analyze_missing_district_warns(client, login, lead_source_id):
+def test_analyze_missing_district_does_not_warn(client, login, lead_source_id):
+    # Contacts have no verified status any more, so a missing district is not an import issue.
     headers, _ = login("admin")
     content = _csv([
         ["Name", "Phone"],
@@ -175,7 +176,7 @@ def test_analyze_missing_district_warns(client, login, lead_source_id):
     r = _upload(client, headers, "/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     rows = r.json()["rows"]
-    assert any("district" in " ".join(row["issues"]).lower() for row in rows)
+    assert not any("district" in " ".join(row["issues"]).lower() for row in rows)
 
 
 def test_analyze_invalid_alt_phone_warns(client, login, lead_source_id):

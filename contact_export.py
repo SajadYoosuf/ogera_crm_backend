@@ -19,7 +19,7 @@ MEDIA_TYPES = {
 # Fixed columns that appear in every export regardless of tenant profile fields.
 _FIXED_HEADERS = [
     "ID", "Type", "Name", "Phone", "Alternate phone", "District", "Address",
-    "Lead source", "Stage", "Assigned to", "Created by", "Created at", "Verified",
+    "Lead source", "Stage", "Assigned to", "Created by", "Created at",
 ]
 # PDF shows only the overview columns — profile data is omitted to keep it readable.
 PDF_COLUMNS = ["Name", "Phone", "Type", "District", "Lead source", "Stage", "Assigned to", "Created at"]
@@ -74,7 +74,7 @@ def build_rows(
     partner_fields: list[str],
 ) -> list[list[str]]:
     """
-    items           — (contact, current lead stage or None, is_verified)
+    items           — (contact, current lead stage or None)
     consumer_fields — JSONB data keys to extract from consumer_profile.data
     partner_fields  — JSONB data keys to extract from partner_profile.data
 
@@ -82,7 +82,7 @@ def build_rows(
     Column order matches the headers returned by get_export_config().
     """
     rows = []
-    for c, stage, verified in items:
+    for c, stage in items:
         consumer_data = (c.consumer_profile.data or {}) if c.consumer_profile else {}
         partner_data  = (c.partner_profile.data  or {}) if c.partner_profile  else {}
 
@@ -104,7 +104,6 @@ def build_rows(
                 c.assigned_employee.name if c.assigned_employee else "",
                 c.creator.name if c.creator else "",
                 c.created_at.strftime("%Y-%m-%d %H:%M") if c.created_at else "",
-                "Yes" if verified else "No",
             ]
             + profile_values
             + [c.notes or ""]

@@ -15,14 +15,13 @@ The Contacts module manages every person or business tracked in the CRM — cons
 | Column | Type | Notes |
 |---|---|---|
 | `id` | BigInteger | Primary key |
-| `name` | String | Optional at create (verified later) |
+| `name` | String | Optional at create |
 | `phone` | String | Required, unique per tenant |
 | `district` | String | Optional |
 | `address` | String | Optional |
 | `contact_type` | Enum | `consumer` / `partner` |
 | `lead_source_id` | FK → `lead_sources` | Where the contact came from |
 | `assigned_to` | FK → `employees` | Sales person; NULL = unassigned |
-| `is_verified` | Boolean | Verification gate flag |
 | `deleted_at` | DateTime | Soft delete |
 
 ### `consumer_profiles` table (JSONB)
@@ -83,7 +82,6 @@ List contacts with filtering, sorting, and pagination.
 | `contact_type` | string | `consumer` / `partner` |
 | `lead_source_id` | int | Filter by source |
 | `assigned_to` | int | Filter by assigned employee |
-| `is_verified` | bool | Filter verified/unverified |
 | `district` | string | Filter by district |
 | `sort_by` | string | Column to sort on |
 | `sort_dir` | string | `asc` / `desc` |
@@ -102,7 +100,7 @@ Get a single contact with their consumer or partner profile data.
 
 ### POST `/contacts`
 
-Create a new contact. Only `phone` and `lead_source_id` are required at creation; name, district, and address are filled in later during the verification step.
+Create a new contact. Only `phone` and `lead_source_id` are required at creation; name, district, and address are optional.
 
 **Body:**
 ```json
@@ -289,7 +287,6 @@ The importer is fully data-driven. Adding a new field to `contact_field_definiti
 
 - **Phone is unique per tenant.** Duplicate phones during import are flagged as `duplicate` status.
 - **Soft deletes.** Contacts are never hard-deleted. Filtered out using `deleted_at IS NULL`.
-- **Verification gate.** Contacts created from leads may have no name; `is_verified = False` until a sales rep confirms the details.
 - **Assignment.** `assigned_to = NULL` means unassigned. Bulk assign only touches unassigned contacts.
 - **Multi-tenant.** Every query uses `get_session_for_schema(schema)` with the tenant's PostgreSQL schema. Never query without the schema context.
 

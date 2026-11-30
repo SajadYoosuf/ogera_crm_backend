@@ -73,20 +73,6 @@ def test_stage_types_are_ordered_and_skip_legacy_referral(client, login):
     assert {"won", "lost"} <= set(slugs)
 
 
-def test_stage_change_needs_verified_details(client, login, lead_source_id):
-    headers, admin = login("admin")
-    unverified = _contact(client, headers, lead_source_id, consumer_profile=None)
-    blocked = client.post(f"/contacts/{unverified['id']}/stages",
-                          json={"stage_id": _stage_id("first_call"), "changed_by": admin["id"]}, headers=headers)
-    assert blocked.status_code == 409
-    assert "house_stage" in blocked.json()["detail"]["missing_fields"]
-
-    verified = _contact(client, headers, lead_source_id, name="Ok", phone="9111111111")
-    moved = client.post(f"/contacts/{verified['id']}/stages",
-                        json={"stage_id": _stage_id("first_call"), "changed_by": admin["id"]}, headers=headers)
-    assert moved.status_code == 201
-
-
 # --- staff directory ------------------------------------------------------------------------
 
 def test_directory_is_open_to_staff(client, login):
@@ -161,22 +147,6 @@ def test_unattributed_filter_finds_contacts_without_a_creator(client, login, lea
     assert body["items"][0]["created_by"] is None
 
 
-def test_create_and_update_report_what_is_still_missing(client, login, lead_source_id):
-    headers, _ = login("admin")
-    created = _contact(client, headers, lead_source_id, consumer_profile=None)
-    assert created["is_verified"] is False
-    assert created["missing_fields"] == ["house_stage"]
-
-    updated = client.put(f"/contacts/{created['id']}", headers=headers,
-                         json={"consumer_profile": {"house_stage": "ready"}})
-    assert updated.status_code == 200
-    assert updated.json()["is_verified"] is True
-    assert updated.json()["missing_fields"] == []
-
-    again = client.put(f"/contacts/{created['id']}", headers=headers, json={"district": "Kannur"}).json()
-    assert again["missing_fields"] == []
-
-
 # --- name-optional edge cases -------------------------------------------------------------------
 
 def test_create_contact_without_name_succeeds(client, login, lead_source_id):
@@ -212,32 +182,6 @@ def test_nameless_contact_get_by_id_works(client, login, lead_source_id):
     fetched = client.get(f"/contacts/{created['id']}", headers=headers).json()
     assert fetched["name"] is None
     assert fetched["phone"] == "9800000003"
-
-
-def test_nameless_contact_with_all_other_fields_is_not_verified(client, login, lead_source_id):
-    """Name is now required for verification on all contact types."""
-    headers, _ = login("admin")
-    created = client.post("/contacts", json={
-        "contact_type": "consumer",
-        "phone": "9800000004",
-        "district": "Calicut",
-        "address": "MG Road",
-        "lead_source_id": lead_source_id("meta"),
-        "consumer_profile": {"house_stage": "ready"},
-    }, headers=headers).json()
-    assert created["is_verified"] is False
-    assert "name" in created["missing_fields"]
-
-
-def test_nameless_contact_missing_fields_includes_name(client, login, lead_source_id):
-    """Name is always in missing_fields when absent."""
-    headers, _ = login("admin")
-    created = client.post("/contacts", json={
-        "contact_type": "consumer",
-        "phone": "9800000005",
-        "lead_source_id": lead_source_id("meta"),
-    }, headers=headers).json()
-    assert "name" in created["missing_fields"]
 
 
 def test_phone_uniqueness_works_for_nameless_contact(client, login, lead_source_id):

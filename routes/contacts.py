@@ -52,7 +52,6 @@ from contact_lookup import get_live_contact
 from phone_utils import phone_key
 from request_context import client_platform
 from services.lead_access import is_head
-from verification import missing_fields, verified_clause
 from models import Contact, ConsumerProfile, Employee, LeadSource, PartnerProfile, Role
 from models.lead_stage import LeadStage
 from models.pipeline_stage import PipelineStage
@@ -204,7 +203,6 @@ def contact_filters(
     created_by: int | None = None,
     branch_id: int | None = Query(None, description="Filter by branch id"),
     unattributed: bool | None = Query(None, description="true = only contacts with no recorded creator"),
-    verified: bool | None = Query(None, description="true = only verified, false = only unverified"),
     created_from: date | None = Query(None, description="Created on or after this date"),
     created_to: date | None = Query(None, description="Created on or before this date"),
 ) -> dict:
@@ -278,10 +276,6 @@ def contact_query(db: Session, f: dict, user: Employee):
         q = q.filter(Contact.created_by == f["created_by"])
     if f.get("unattributed") is True:
         q = q.filter(Contact.created_by.is_(None))
-    if f.get("verified") is True:
-        q = q.filter(verified_clause())
-    elif f.get("verified") is False:
-        q = q.filter(~verified_clause())
     # created_from / created_to are IST calendar dates from the client.
     # The DB stores UTC, so midnight IST = 18:30 UTC the previous day.
     # ist_day_start_utc() converts a local date to the correct UTC boundary.
@@ -356,7 +350,6 @@ def list_contacts(
     stages = _current_stages(db, [contact.id for contact in rows])
     items = []
     for contact in rows:
-        pending = missing_fields(contact)
         item = ContactListItem.model_validate(
             {
                 "id": contact.id,
@@ -379,8 +372,6 @@ def list_contacts(
                 # creator's current branch — an employee may move branches after creating this contact.
                 "created_by_branch": contact.branch.code if contact.branch else None,
                 "created_at": contact.created_at,
-                "is_verified": not pending,
-                "missing_fields": pending,
             },
             from_attributes=True,
         )
@@ -392,7 +383,7 @@ def list_contacts(
 
 @router.get("/partner-types", summary="List partner profession types")
 def list_profession_types(db: Session = Depends(get_tenant_db)):
-    """Active partner types from contact_field_definitions (entity_type='partner', field_name='partner_type')."""
+    """Active partner type options from contact_field_definitions (entity_type='partner', field_name='partner_type')."""
     from models.contact_field_definition import ContactFieldDefinition
     defn = db.query(ContactFieldDefinition).filter(
         ContactFieldDefinition.entity_type == "partner",
@@ -434,7 +425,7 @@ def export_contacts(
         .all()
     )
     export_headers, c_fields, p_fields = contact_export.get_export_config(db)
-    table = contact_export.build_rows([(c, None, not missing_fields(c)) for c in rows], c_fields, p_fields)
+    table = contact_export.build_rows([(c, None) for c in rows], c_fields, p_fields)
     if format == "csv":
         body = contact_export.to_csv(table, export_headers)
     elif format == "xlsx":
@@ -863,9 +854,6 @@ def get_contact(
         )
     ) or 0
 
-    response.missing_fields = missing_fields(contact)
-    response.is_verified = not response.missing_fields
-
     return response
 
 
@@ -894,9 +882,6 @@ def create_contact(
         - body.assigned_to omitted  → contact is created UNASSIGNED (assigned_to = NULL).
           A manager reviews new leads and assigns them manually.
     """
-    # Step 1 (removed): address and district are no longer required at create time.
-    # They are required for verification — the contact will show as unverified until filled.
-
     # Step 2: validate all business rules before touching the DB
     source = db.query(LeadSource).filter(LeadSource.id == body.lead_source_id).first()
     if not source:
@@ -907,7 +892,6 @@ def create_contact(
         _validate_partner_profile_data(db, body.partner_profile.data)
     if body.consumer_profile is not None:
         _validate_consumer_profile_data(db, body.consumer_profile.data)
-    # partner_profile is now optional at create time — profession_type + work_area are required for verification.
     _ensure_phone_free(db, body.phone, current_user)
 
     # Step 2b: validate assignee if provided
@@ -958,8 +942,6 @@ def create_contact(
     # Steps 9–10: build response
     response = ContactResponse.model_validate(contact, from_attributes=True)
     response.referrals_count = 0  # Brand new contact cannot have referrals yet
-    response.missing_fields = missing_fields(contact)
-    response.is_verified = not response.missing_fields
     response.auto_followup_needed = auto_followup_needed
     return response
 
@@ -1084,9 +1066,6 @@ def update_contact(
         .filter(Contact.referred_by_id == contact_id)
         .scalar() or 0
     )
-    response.missing_fields = missing_fields(contact)
-    response.is_verified = not response.missing_fields
-
     return response
 
 
