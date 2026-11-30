@@ -357,6 +357,9 @@ def update_employee(
 
     # Apply all fields except role (which needs special handling)
     role_slug_sent = data.pop("role", None)
+    # employees.is_active is a SMALLINT column (1/0); the schema sends a bool, which PostgreSQL rejects.
+    if "is_active" in data:
+        data["is_active"] = 1 if data["is_active"] else 0
     for field, value in data.items():
         setattr(employee, field, value)
 
