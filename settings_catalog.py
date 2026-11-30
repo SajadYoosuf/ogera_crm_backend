@@ -129,8 +129,11 @@ def slugify(text: str, max_len: int = 40) -> str:
     return slug
 
 
-def seed_defaults(db: Session) -> None:
-    """Insert any missing default options and pipeline stages (idempotent; never overwrites edits)."""
+def seed_defaults(db: Session, commit: bool = True) -> None:
+    """Insert any missing default options and pipeline stages (idempotent; never overwrites edits).
+
+    commit=False leaves the transaction open, so a caller (tenant provisioning) can commit it together with other rows.
+    """
     have = {(c, v) for c, v in db.query(EnumValue.category, EnumValue.value).all()}
     for category, rows in DEFAULT_ENUMS.items():
         for order, (value, label) in enumerate(rows, start=1):
@@ -143,7 +146,10 @@ def seed_defaults(db: Session) -> None:
                 slug=slug, name=name, description=description,
                 contact_type=contact_type, order=order,
             ))
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
 
 
 def _enum_items(db: Session, category: str) -> list[Item]:

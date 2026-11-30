@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Create company · Ogera Platform</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #dbe2ee;
+      --field: #f8fafc;
+      --accent: #4f46e5;
+      --accent-2: #7c3aed;
+      --accent-ring: rgba(79, 70, 229, 0.25);
+      --ok-bg: #ecfdf5;
+      --ok-text: #047857;
+      --err-bg: #fef2f2;
+      --err-text: #b91c1c;
+      --radius: 16px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0b1020;
+        --card: #121a2e;
+        --text: #e6ebf5;
+        --muted: #8a96b0;
+        --border: #24304d;
+        --field: #0d1527;
+        --accent: #818cf8;
+        --accent-2: #a78bfa;
+        --accent-ring: rgba(129, 140, 248, 0.3);
+        --ok-bg: #052e22;
+        --ok-text: #6ee7b7;
+        --err-bg: #3a1212;
+        --err-text: #fca5a5;
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #0b1020;
+      --card: #121a2e;
+      --text: #e6ebf5;
+      --muted: #8a96b0;
+      --border: #24304d;
+      --field: #0d1527;
+      --accent: #818cf8;
+      --accent-2: #a78bfa;
+      --accent-ring: rgba(129, 140, 248, 0.3);
+      --ok-bg: #052e22;
+      --ok-text: #6ee7b7;
+      --err-bg: #3a1212;
+      --err-text: #fca5a5;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(1200px 600px at 10% -10%, rgba(124, 58, 237, 0.18), transparent 60%),
+        radial-gradient(900px 500px at 110% 0%, rgba(79, 70, 229, 0.16), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      display: grid;
+      place-items: start center;
+      padding: 40px 16px;
+    }
+    .wrap { width: 100%; max-width: 640px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .2px; color: var(--muted); }
+    .brand-mark {
+      width: 30px; height: 30px; border-radius: 9px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 6px 18px -6px var(--accent);
+    }
+    .who { font-size: 13px; color: var(--muted); display: none; align-items: center; gap: 10px; }
+    .who.show { display: flex; }
+    .link {
+      border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 700;
+      cursor: pointer; padding: 6px 8px; border-radius: 8px;
+    }
+    .link:hover { background: var(--accent-ring); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 30px 60px -35px rgba(15, 23, 42, 0.35);
+      padding: 28px;
+    }
+    .card + .card { margin-top: 18px; }
+    .hidden { display: none !important; }
+    h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -.2px; }
+    .sub { color: var(--muted); margin: 0 0 24px; }
+
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    legend {
+      font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+      color: var(--muted); font-weight: 700; padding: 0; margin: 22px 0 12px;
+    }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+    @media (min-width: 560px) {
+      .grid-2 { grid-template-columns: 1fr 1fr; }
+    }
+
+    label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+    .opt { font-weight: 500; color: var(--muted); }
+    input {
+      width: 100%;
+      font: inherit;
+      color: var(--text);
+      background: var(--field);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 13px;
+      outline: none;
+      transition: border-color .15s, box-shadow .15s, background .15s;
+    }
+    input::placeholder { color: var(--muted); opacity: .7; }
+    input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-ring); background: var(--card); }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+    .pw { position: relative; }
+    .pw input { padding-right: 64px; }
+    .pw button {
+      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+      border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 12px;
+      font-weight: 700; cursor: pointer; padding: 6px 8px; border-radius: 8px;
+    }
+    .pw button:hover { background: var(--accent-ring); }
+
+    .actions { margin-top: 26px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    button.primary {
+      appearance: none; border: 0; cursor: pointer;
+      font: inherit; font-weight: 700; color: #fff;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      padding: 12px 22px; border-radius: 12px;
+      box-shadow: 0 12px 24px -12px var(--accent);
+      transition: transform .12s, filter .12s, opacity .12s;
+    }
+    button.primary:hover { filter: brightness(1.06); }
+    button.primary:active { transform: translateY(1px); }
+    button.primary:disabled { opacity: .6; cursor: progress; }
+    .reset {
+      appearance: none; border: 1px solid var(--border); background: transparent; color: var(--muted);
+      font: inherit; font-weight: 600; padding: 11px 16px; border-radius: 12px; cursor: pointer;
+    }
+
+    .status {
+      margin-top: 20px; padding: 14px 16px; border-radius: 12px; font-size: 14px; display: none;
+    }
+    .status.show { display: block; }
+    .status.ok { background: var(--ok-bg); color: var(--ok-text); }
+    .status.err { background: var(--err-bg); color: var(--err-text); }
+    .status strong { display: block; margin-bottom: 2px; }
+
+    .foot { margin-top: 18px; font-size: 12px; color: var(--muted); text-align: center; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="topbar">
+      <div class="brand"><span class="brand-mark"></span> Ogera Platform</div>
+      <div class="who" id="who">
+        <span id="who-name"></span>
+        <button type="button" class="link" id="signout">Sign out</button>
+      </div>
+    </div>
+
+    <!-- Step 1: platform owner sign-in -->
+    <section class="card" id="login-view">
+      <h1>Platform sign-in</h1>
+      <p class="sub">For the Ogera platform owner only. Company admins do not sign in here.</p>
+
+      <form id="login-form" novalidate autocomplete="off">
+        <div class="grid">
+          <div>
+            <label for="login_email">Email</label>
+            <input id="login_email" type="email" required maxlength="180" autocapitalize="off" placeholder="owner@ogera.example">
+          </div>
+          <div>
+            <label for="login_password">Password</label>
+            <div class="pw">
+              <input id="login_password" type="password" required maxlength="200" autocomplete="current-password">
+              <button type="button" class="toggle" aria-label="Show password">Show</button>
+            </div>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="primary" type="submit" id="login-btn">Sign in</button>
+        </div>
+      </form>
+      <div id="login-status" class="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <!-- Step 2: create a company (shown after sign-in) -->
+    <section class="card hidden" id="create-view">
+      <h1>Create a company</h1>
+      <p class="sub">Sets up a new workspace with its own database schema, default roles and the first admin account.</p>
+
+      <form id="tenant-form" novalidate autocomplete="off">
+        <fieldset>
+          <legend>Company</legend>
+          <div class="grid grid-2">
+            <div>
+              <label for="name">Company name</label>
+              <input id="name" name="name" type="text" required maxlength="120" placeholder="Ventino Tanks">
+            </div>
+            <div>
+              <label for="category">Category</label>
+              <input id="category" name="category" type="text" required minlength="2" maxlength="60"
+                     list="category-options" placeholder="Water tanks & plumbing">
+              <datalist id="category-options">
+                <option value="Water tanks & plumbing"></option>
+                <option value="Manufacturing"></option>
+                <option value="Wholesale & distribution"></option>
+                <option value="B2B retail & supply"></option>
+                <option value="Import & export trading"></option>
+                <option value="IT services & software"></option>
+                <option value="E-commerce"></option>
+                <option value="Digital marketing & advertising"></option>
+                <option value="Consulting & professional services"></option>
+                <option value="Accounting & finance services"></option>
+                <option value="Recruitment & HR services"></option>
+                <option value="Construction & contractors"></option>
+                <option value="Interior & furniture"></option>
+                <option value="Hardware & building materials"></option>
+                <option value="Electrical & electronics"></option>
+                <option value="Solar & renewable energy"></option>
+                <option value="Engineering services"></option>
+                <option value="Automobile & spares"></option>
+                <option value="Logistics & transport"></option>
+                <option value="Food processing"></option>
+                <option value="Textiles & garments"></option>
+                <option value="Printing & packaging"></option>
+                <option value="Agriculture & agri-inputs"></option>
+                <option value="Pharma & medical supplies"></option>
+                <option value="Healthcare clinics"></option>
+                <option value="Hospitality & catering"></option>
+                <option value="Education & training"></option>
+                <option value="Security & facility management"></option>
+                <option value="Real estate & property"></option>
+              </datalist>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>First admin</legend>
+          <div class="grid grid-2">
+            <div>
+              <label for="owner_name">Full name</label>
+              <input id="owner_name" name="owner_name" type="text" required maxlength="120" placeholder="Anu Kumar">
+            </div>
+            <div>
+              <label for="owner_email">Email</label>
+              <input id="owner_email" name="owner_email" type="email" required maxlength="180"
+                     placeholder="admin@company.com" autocapitalize="off">
+            </div>
+            <div>
+              <label for="owner_password">Password</label>
+              <div class="pw">
+                <input id="owner_password" name="owner_password" type="password" required maxlength="15"
+                       placeholder="Letters and digits" autocomplete="new-password">
+                <button type="button" class="toggle" aria-label="Show password">Show</button>
+              </div>
+              <div class="hint">6–15 characters, at least one letter and one digit.</div>
+            </div>
+            <div>
+              <label for="owner_phone">Phone <span class="opt">(optional)</span></label>
+              <input id="owner_phone" name="owner_phone" type="tel" maxlength="20" placeholder="9876543210" inputmode="tel">
+            </div>
+          </div>
+        </fieldset>
+
+        <div class="actions">
+          <button class="primary" type="submit" id="submit-btn">Create company</button>
+          <button class="reset" type="reset" id="reset-btn">Clear</button>
+        </div>
+      </form>
+
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <p class="foot">Platform owner only · this page holds no company data</p>
+  </main>
+
+  <script>
+    (function () {
+      var PAGE = window.location.pathname;           // /platform/tenants
+      var LOGIN_URL = "/platform/auth/login";
+      var CREATE_URL = "/platform/tenants";
+
+      // The platform token lives only in this page's memory. A reload means signing in again.
+      var token = null;
+      var signedInAs = "";
+
+      var loginView = document.getElementById("login-view");
+      var createView = document.getElementById("create-view");
+      var who = document.getElementById("who");
+      var whoName = document.getElementById("who-name");
+      var loginForm = document.getElementById("login-form");
+      var loginStatus = document.getElementById("login-status");
+      var loginBtn = document.getElementById("login-btn");
+      var form = document.getElementById("tenant-form");
+      var statusBox = document.getElementById("status");
+      var submitBtn = document.getElementById("submit-btn");
+
+      function val(id) { return document.getElementById(id).value.trim(); }
+
+      function show(box, kind, title, text) {
+        box.className = "status show " + kind;
+        box.innerHTML = "";
+        var strong = document.createElement("strong");
+        strong.textContent = title;
+        var body = document.createElement("div");
+        body.textContent = text;
+        box.appendChild(strong);
+        box.appendChild(body);
+      }
+
+      function hide(box) { box.className = "status"; box.innerHTML = ""; }
+
+      // Eye toggles on every password field.
+      document.querySelectorAll(".pw").forEach(function (wrap) {
+        var input = wrap.querySelector("input");
+        var button = wrap.querySelector(".toggle");
+        button.addEventListener("click", function () {
+          var show = input.type === "password";
+          input.type = show ? "text" : "password";
+          button.textContent = show ? "Hide" : "Show";
+          button.setAttribute("aria-label", show ? "Hide password" : "Show password");
+        });
+      });
+
+      function setSignedIn(name, email) {
+        signedInAs = name + " (" + email + ")";
+        whoName.textContent = signedInAs;
+        who.classList.add("show");
+        loginView.classList.add("hidden");
+        createView.classList.remove("hidden");
+        loginForm.reset();
+        hide(loginStatus);
+      }
+
+      function signOut() {
+        token = null;
+        signedInAs = "";
+        who.classList.remove("show");
+        createView.classList.add("hidden");
+        loginView.classList.remove("hidden");
+        form.reset();
+        hide(statusBox);
+        hide(loginStatus);
+      }
+
+      // Read the response as JSON, tolerating empty or non-JSON bodies.
+      function parse(res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          return { ok: res.ok, status: res.status, data: data };
+        });
+      }
+
+      function detailOf(r, fallback) {
+        var d = r.data && r.data.detail;
+        return typeof d === "string" ? d : fallback;
+      }
+
+      loginForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (!loginForm.checkValidity()) { loginForm.reportValidity(); return; }
+
+        loginBtn.disabled = true;
+        loginBtn.textContent = "Signing in…";
+        hide(loginStatus);
+
+        fetch(LOGIN_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: val("login_email"), password: document.getElementById("login_password").value })
+        }).then(parse).then(function (r) {
+          if (r.ok) {
+            token = r.data.access_token;
+            setSignedIn(r.data.name, r.data.email);
+            document.getElementById("login_password").value = "";
+          } else {
+            show(loginStatus, "err", "Sign-in failed", detailOf(r, "Please check the email and password."));
+          }
+        }).catch(function () {
+          show(loginStatus, "err", "Network error", "Could not reach the server. Check your connection and try again.");
+        }).finally(function () {
+          loginBtn.disabled = false;
+          loginBtn.textContent = "Sign in";
+        });
+      });
+
+      document.getElementById("signout").addEventListener("click", signOut);
+
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (!token) { signOut(); return; }
+        if (!form.checkValidity()) { form.reportValidity(); return; }
+
+        var payload = {
+          name: val("name"),
+          category: val("category"),
+          owner_name: val("owner_name"),
+          owner_email: val("owner_email"),
+          owner_password: document.getElementById("owner_password").value,
+          owner_phone: val("owner_phone") || null
+        };
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Creating…";
+        hide(statusBox);
+
+        fetch(CREATE_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+          body: JSON.stringify(payload)
+        }).then(parse).then(function (r) {
+          if (r.ok) {
+            var d = r.data;
+            show(statusBox, "ok", "Company created",
+              d.name + " · schema " + d.schema_name + " · owner " + d.owner_email +
+              ". The owner can now sign in with that email and password.");
+            form.reset();
+            document.querySelectorAll(".pw input").forEach(function (i) { i.type = "password"; });
+            document.querySelectorAll(".pw .toggle").forEach(function (b) { b.textContent = "Show"; });
+          } else if (r.status === 401) {
+            show(statusBox, "err", "Session ended", "Your platform sign-in expired. Sign in again; the form values are kept.");
+            token = null;
+            who.classList.remove("show");
+            createView.classList.add("hidden");
+            loginView.classList.remove("hidden");
+          } else {
+            show(statusBox, "err", "Not created", detailOf(r, "Something went wrong (" + r.status + ")."));
+          }
+        }).catch(function () {
+          show(statusBox, "err", "Network error", "Could not reach the server. Check your connection and try again.");
+        }).finally(function () {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Create company";
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

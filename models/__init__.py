@@ -4,6 +4,8 @@ from .whatsapp_message import WhatsAppMessage
 from .record_log import RecordLog
 from .tenant_api_key import TenantApiKey
 from .tenant import Tenant
+from .tenant_profile import TenantProfile
+from .platform_admin import PlatformAdmin
 from .role import Role
 from .employee import Employee
 from .employee_lookup import EmployeeLookup
@@ -22,8 +24,6 @@ from .dealer_profile import DealerProfile
 from .password_reset import PasswordResetCode
 from .notification import Notification
 from .fcm_device import FcmDevice
-from .staff_location import StaffLocation
-from .staff_location_history import StaffLocationHistory
 
 __all__ = [
     "Lead",
@@ -32,6 +32,8 @@ __all__ = [
     "RecordLog",
     "TenantApiKey",
     "Tenant",
+    "TenantProfile",
+    "PlatformAdmin",
     "Role",
     "Employee",
     "EmployeeLookup",
@@ -50,6 +52,4 @@ __all__ = [
     "PasswordResetCode",
     "Notification",
     "FcmDevice",
-    "StaffLocation",
-    "StaffLocationHistory",
 ]

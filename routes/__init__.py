@@ -19,12 +19,13 @@ from .notifications import router as notifications_router
 from .pipeline import router as pipeline_router
 from .roles import router as roles_router
 from .settings import router as settings_router
-from .staff_locations import router as staff_locations_router
 from .diagnostics import router as diagnostics_router
 from .followup_settings import router as followup_settings_router
 from .whatsapp_inbox import router as whatsapp_inbox_router
 from .whatsapp_config import router as whatsapp_config_router
 from .whatsapp_templates import router as whatsapp_templates_router
 from .dashboard import router as dashboard_router
+from .platform_tenants import router as platform_tenants_router
+from .platform_auth import router as platform_auth_router
 
-__all__ = ["leads_router", "lead_inbound_router", "webhooks_router", "api_keys_router", "auth_router", "password_reset_router", "contacts_router", "contact_interactions_router", "recent_activity_router", "employees_router", "lead_sources_router", "notifications_router", "pipeline_router", "roles_router", "settings_router", "staff_locations_router", "diagnostics_router", "branches_router", "contact_fields_router", "lead_interactions_router", "lead_statuses_router", "lead_whatsapp_router", "lead_tasks_router", "followup_settings_router", "whatsapp_inbox_router", "whatsapp_config_router", "whatsapp_templates_router", "dashboard_router"]
+__all__ = ["leads_router", "lead_inbound_router", "webhooks_router", "api_keys_router", "auth_router", "password_reset_router", "contacts_router", "contact_interactions_router", "recent_activity_router", "employees_router", "lead_sources_router", "notifications_router", "pipeline_router", "roles_router", "settings_router", "diagnostics_router", "branches_router", "contact_fields_router", "lead_interactions_router", "lead_statuses_router", "lead_whatsapp_router", "lead_tasks_router", "followup_settings_router", "whatsapp_inbox_router", "whatsapp_config_router", "whatsapp_templates_router", "dashboard_router", "platform_tenants_router", "platform_auth_router"]

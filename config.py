@@ -57,3 +57,6 @@ NOTIF_DIGEST_HOUR = int(os.getenv("NOTIF_DIGEST_HOUR", "8"))
 NOTIF_DIGEST_ENABLED = os.getenv("NOTIF_DIGEST_ENABLED", "true").lower() == "true"
 # Public base URL of this API, used for the WhatsApp webhook URL shown in Settings. Empty = the request's host.
 PUBLIC_API_URL = os.getenv("PUBLIC_API_URL", "").strip()
+
+# Platform admin (Ogera owner) sign-in token lifetime. Accounts are created with scripts/create_platform_admin.py.
+PLATFORM_TOKEN_TTL_MINUTES = int(os.getenv("PLATFORM_TOKEN_TTL_MINUTES", "480"))  # 8 hours

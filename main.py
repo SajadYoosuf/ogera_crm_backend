@@ -8,7 +8,9 @@ from sqlalchemy.exc import OperationalError
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from config import CORS_ORIGINS, UPLOAD_DIR
-from routes import auth_router, password_reset_router, contacts_router, contact_interactions_router, recent_activity_router, employees_router, lead_sources_router, notifications_router, pipeline_router, roles_router, settings_router, staff_locations_router, diagnostics_router, leads_router, lead_inbound_router, webhooks_router, api_keys_router, branches_router, contact_fields_router, lead_interactions_router, lead_statuses_router, lead_whatsapp_router, lead_tasks_router, followup_settings_router, whatsapp_inbox_router, whatsapp_config_router, whatsapp_templates_router, dashboard_router
+from routes import auth_router, password_reset_router, contacts_router, contact_interactions_router, recent_activity_router, employees_router, lead_sources_router, notifications_router, pipeline_router, roles_router, settings_router, diagnostics_router, leads_router, lead_inbound_router, webhooks_router, api_keys_router, branches_router, contact_fields_router, lead_interactions_router, lead_statuses_router, lead_whatsapp_router, lead_tasks_router, followup_settings_router, whatsapp_inbox_router, whatsapp_config_router, whatsapp_templates_router, dashboard_router
+from routes.platform_tenants import router as platform_tenants_router
+from routes.platform_auth import router as platform_auth_router
 from middleware import RequestLoggingMiddleware
 from firebase_init import init_firebase
 from scheduler import start_scheduler, stop_scheduler
@@ -175,35 +177,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include routers
-app.include_router(auth_router)
-app.include_router(password_reset_router)
-app.include_router(recent_activity_router)
-app.include_router(contacts_router)
-app.include_router(contact_interactions_router)
-app.include_router(employees_router)
-app.include_router(lead_sources_router)
-app.include_router(pipeline_router)
-app.include_router(roles_router)
-app.include_router(settings_router)
-app.include_router(notifications_router)
-app.include_router(staff_locations_router)
-app.include_router(diagnostics_router)
-app.include_router(leads_router)
-app.include_router(lead_interactions_router)
-app.include_router(lead_statuses_router)
-app.include_router(lead_whatsapp_router)
-app.include_router(lead_tasks_router)
-app.include_router(lead_inbound_router)
-app.include_router(webhooks_router)
-app.include_router(api_keys_router)
-app.include_router(branches_router)
-app.include_router(contact_fields_router)
-app.include_router(followup_settings_router)
-app.include_router(whatsapp_inbox_router)
-app.include_router(whatsapp_config_router)
-app.include_router(whatsapp_templates_router)
-app.include_router(dashboard_router)
+# The WhatsApp webhook stays at its root path, because its URL is registered in Meta's console.
+# app.include_router(webhooks_router)
+
+# All other API routers are mounted only under /api/v1, so the docs list each endpoint once.
+import routes as _route_modules  # noqa: E402
+
+for _router_name in _route_modules.__all__:
+    # if _router_name == "webhooks_router":
+    #     continue
+    app.include_router(getattr(_route_modules, _router_name), prefix="/api/v1")
+
+
+@app.get("/api/v1/health", summary="API v1 health check", tags=["system"])
+def health_check_v1():
+    return {"status": "healthy", "api_version": "v1"}
 
 Path(UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
