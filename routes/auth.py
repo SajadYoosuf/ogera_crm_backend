@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from config import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
+from config import PASSWORD_MAX_LENGTH
 from database import get_public_db, get_session_for_schema
 from models import Employee, EmployeeLookup, Role, Tenant
 from auth import (
@@ -43,7 +43,7 @@ def _mask_email(email: str) -> str:
 def _extract_tenant_from_employee(employee: Employee) -> str:
     tenant = getattr(employee, "_tenant_schema", None)
     if not tenant:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Please sign in again.")
     return tenant
 
 
@@ -58,9 +58,11 @@ class CompanyResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# No length rule on login: the password policy applies only when a password is set. Long input is
+# capped at 1024 so it cannot be used to slow the server down.
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str = Field(max_length=PASSWORD_MAX_LENGTH)
+    password: str = Field(max_length=1024)
 
 
 class LoginResponse(BaseModel):
@@ -121,7 +123,7 @@ def login(
 
             if not employee.is_active or employee.deleted_at is not None:
                 raise HTTPException(status.HTTP_403_FORBIDDEN,
-                                    detail="Employee account is inactive")
+                                    detail="Your account has been deactivated. Please contact your administrator.")
 
             role = db_tenant.scalar(select(Role).where(Role.id == employee.role_id))
             object.__setattr__(employee, "role_slug", role.slug if role else None)
@@ -169,7 +171,7 @@ class ProfileUpdate(BaseModel):
     """My account: name, and email (email needs current_password). Only the sent fields change."""
     name: str | None = Field(default=None, max_length=120)
     email: EmailStr | None = None
-    current_password: str | None = Field(default=None, max_length=PASSWORD_MAX_LENGTH)
+    current_password: str | None = Field(default=None, max_length=1024)
 
 
 @router.patch("/me", response_model=EmployeeResponse, summary="Update my name or email")
@@ -205,7 +207,7 @@ def update_profile(
             )
             if me is None:
                 raise HTTPException(status.HTTP_401_UNAUTHORIZED,
-                                    detail="Your login has expired. Please sign in again to continue.")
+                                    detail="Your session has expired. Please sign in again.")
 
             old_email = me.email
             new_email = data["email"].strip().lower() if "email" in data else None
@@ -255,7 +257,7 @@ def update_profile(
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
+    current_password: str = Field(min_length=1, max_length=1024)
     new_password: str = Field(max_length=PASSWORD_MAX_LENGTH)
 
     @field_validator("new_password", mode="after")
@@ -285,7 +287,7 @@ def change_password(
             )
             if me is None:
                 raise HTTPException(status.HTTP_401_UNAUTHORIZED,
-                                    detail="Your login has expired. Please sign in again to continue.")
+                                    detail="Your session has expired. Please sign in again.")
 
             if not verify_password(body.current_password, me.password_hash):
                 raise HTTPException(status.HTTP_400_BAD_REQUEST,

@@ -52,7 +52,7 @@ def require_platform_admin(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_public_db),
 ) -> PlatformAdmin:
-    unauthorised = HTTPException(status_code=401, detail="Platform sign-in required", headers={"WWW-Authenticate": "Bearer"})
+    unauthorised = HTTPException(status_code=401, detail="Please sign in again.", headers={"WWW-Authenticate": "Bearer"})
     if creds is None:
         raise unauthorised
     try:

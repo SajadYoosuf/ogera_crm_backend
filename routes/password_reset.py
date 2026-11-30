@@ -82,7 +82,8 @@ def _resolve_schema(public_db: Session, email: str) -> str:
       1. public.employee_tenant_map  → email  → tenant_id
       2. public.tenants              → id     → schema_name  (e.g. 'ventino')
 
-    Raises 404 if the email is not registered with any tenant.
+    Returns None if the email is not registered with any tenant (no error: the caller answers
+    the same way for unknown and real emails, so the API does not reveal which emails exist).
     Raises 503 if the tenant row is somehow missing (data integrity problem).
     """
     email = email.strip().lower()
@@ -96,10 +97,7 @@ def _resolve_schema(public_db: Session, email: str) -> str:
             detail="Server unavailable, please retry in a moment.",
         )
     if not lookup:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No active account uses this email.",
-        )
+        return None
     tenant = public_db.scalar(
         select(Tenant).where(Tenant.id == lookup.tenant_id)
     )
@@ -111,7 +109,7 @@ def _resolve_schema(public_db: Session, email: str) -> str:
     return tenant.schema_name
 
 
-def _account_for_email(db: Session, email: str) -> Employee:
+def _account_for_email(db: Session, email: str) -> Employee | None:
     """Find the active employee with this email in the tenant-scoped session.
 
     Call only after _resolve_schema has confirmed the tenant schema and
@@ -127,12 +125,7 @@ def _account_for_email(db: Session, email: str) -> Employee:
         )
         .first()
     )
-    if account is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No active account uses this email.",
-        )
-    return account
+    return account  # None when no active account uses the email
 
 
 def _code_hash(employee_id: int, code: str) -> str:
@@ -174,6 +167,21 @@ def _active_code(db: Session, employee_id: int) -> PasswordResetCode | None:
     )
 
 
+def _wrong_code_error() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Incorrect code. Please check your email and try again.",
+    )
+
+
+def _code_sent_response(email: str) -> dict:
+    """The answer to /request. Identical for real and unknown emails."""
+    return {
+        "email_masked": _mask_email(email.strip().lower()),
+        "expires_in_seconds": int(CODE_TTL.total_seconds()),
+    }
+
+
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 @router.post("/request", summary="Send a reset code")
@@ -192,14 +200,20 @@ def request_code(
       was never actually sent.
 
     Errors:
-      404 — no active account with this email
       503 — could not send the email (try again)
+    An unknown or inactive email gets the same 200 response, so the answer does not reveal
+    which emails have accounts.
     """
     schema = _resolve_schema(db_public, body.email)
+    if schema is None:
+        return _code_sent_response(body.email)
 
     try:
         with get_session_for_schema(schema) as db:
             account = _account_for_email(db, body.email)
+            if account is None:
+                # Same response as a real account, but no code is created and no mail is sent.
+                return _code_sent_response(body.email)
             now = _now()
 
             # Consume all existing active codes so only the new one is valid.
@@ -248,10 +262,7 @@ def request_code(
             detail="Server unavailable, please retry in a moment.",
         )
 
-    return {
-        "email_masked": _mask_email(body.email.strip().lower()),
-        "expires_in_seconds": int(CODE_TTL.total_seconds()),
-    }
+    return _code_sent_response(body.email)
 
 
 @router.post("/verify", summary="Check the reset code")
@@ -270,14 +281,17 @@ def verify_code(
       and so the token becomes invalid as soon as the password changes.
 
     Errors:
-      404 — no active account with this email
-      400 — no active code, expired code, or wrong code
+      400 — no active code, expired code, or wrong code (an unknown email gets the wrong-code error)
     """
     schema = _resolve_schema(db_public, body.email)
+    if schema is None:
+        raise _wrong_code_error()
 
     try:
         with get_session_for_schema(schema) as db:
             account = _account_for_email(db, body.email)
+            if account is None:
+                raise _wrong_code_error()
             row = _active_code(db, account.id)
             now = _now()
 
@@ -293,10 +307,7 @@ def verify_code(
                 )
 
             if not hmac.compare_digest(row.code_hash, _code_hash(account.id, body.code.strip())):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Incorrect code. Please check your email and try again.",
-                )
+                raise _wrong_code_error()
 
             row.consumed_at = now
             try:

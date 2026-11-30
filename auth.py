@@ -70,7 +70,7 @@ def get_current_user(credentials=Depends(security)) -> Employee:
     Raises 503 if the database is unavailable.
     """
     if credentials is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Please sign in again.")
 
     try:
         payload = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM])
@@ -83,15 +83,15 @@ def get_current_user(credentials=Depends(security)) -> Employee:
         employee_id = int(employee_id_raw)
     except (JWTError, TypeError, ValueError) as exc:
         logger.warning("TOKEN REJECTED — decode error: %s", exc)
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Please sign in again.")
 
     if not tenant_schema:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Please sign in again.")
 
     try:
         _validate_schema_name(tenant_schema)
     except ValueError:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Please sign in again.")
 
     try:
         with get_session_for_schema(tenant_schema) as db:
@@ -105,10 +105,10 @@ def get_current_user(credentials=Depends(security)) -> Employee:
     except OperationalError as exc:
         logger.error("TOKEN — DB error: %s", exc)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail="Database unavailable, please retry in a moment")
+                            detail="Server unavailable, please retry in a moment.")
 
     if employee is None or employee.deleted_at is not None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Please sign in again.")
 
     if not employee.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN,
@@ -117,7 +117,7 @@ def get_current_user(credentials=Depends(security)) -> Employee:
     current_phf = _password_fingerprint(employee.password_hash)
     if not token_phf or token_phf != current_phf:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED,
-                            detail="Your login has expired. Please log in again to continue.")
+                            detail="Your session has expired. Please sign in again.")
 
     # Attach transient attributes. object.__setattr__ is used because SQLModel
     # raises ValueError when you set an attribute that is not a declared field.

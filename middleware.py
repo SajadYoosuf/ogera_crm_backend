@@ -17,7 +17,10 @@ BOLD = "\033[1m"
 DIM = "\033[2m"
 
 # Never write these values to the logs.
-SENSITIVE_KEYS = {"password", "password_hash", "access_token", "token", "authorization"}
+SENSITIVE_KEYS = {
+    "password", "password_hash", "current_password", "new_password",
+    "access_token", "token", "reset_token", "code", "authorization",
+}
 MAX_BODY_CHARS = 2000
 SKIP_BODY_PATHS = {"/docs", "/redoc", "/openapi.json"}
 

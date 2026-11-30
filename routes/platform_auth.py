@@ -32,7 +32,7 @@ def platform_login(body: PlatformLogin, db: Session = Depends(get_public_db)) ->
     admin = authenticate(db, body.email, body.password)
     if admin is None:
         # Same message for unknown email, wrong password and inactive account.
-        raise HTTPException(status_code=401, detail="Wrong email or password")
+        raise HTTPException(status_code=401, detail="Invalid email or password")
     return PlatformLoginResponse(
         access_token=create_platform_token(admin),
         expires_in=PLATFORM_TOKEN_TTL_MINUTES * 60,

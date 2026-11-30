@@ -41,7 +41,7 @@ def test_deactivated_employee_cannot_log_in(client, login):
 
     response = client.post("/auth/login", json={"email": email_of("raj"), "password": "Passw0rd!"}, headers=MOBILE_APP)
     assert response.status_code == 403, response.text
-    assert "inactive" in response.json()["detail"].lower()
+    assert "deactivated" in response.json()["detail"].lower()
 
 
 def test_a_deactivated_accounts_wrong_password_still_reports_as_wrong_password_not_as_deactivated(client, login):
@@ -53,4 +53,4 @@ def test_a_deactivated_accounts_wrong_password_still_reports_as_wrong_password_n
 
     response = client.post("/auth/login", json={"email": email_of("raj"), "password": "WrongPass9!"}, headers=MOBILE_APP)
     assert response.status_code == 401, response.text
-    assert "inactive" not in response.json()["detail"].lower()
+    assert "deactivated" not in response.json()["detail"].lower()

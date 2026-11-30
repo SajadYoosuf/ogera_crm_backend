@@ -90,11 +90,14 @@ def test_email_is_matched_ignoring_case_and_spaces(reset):
     assert reset.sent[0]["email"] == email_of("anu")
 
 
-def test_unknown_email_returns_404_and_sends_nothing(reset):
-    response = reset.request(email="nobody@example.com")
+def test_unknown_email_gets_the_same_answer_as_a_real_one_and_sends_nothing(reset):
+    real = reset.request("anu")
+    sent_after_real = len(reset.sent)
+    unknown = reset.request(email="nobody@example.com")
 
-    assert response.status_code == 404
-    assert reset.sent == []
+    assert unknown.status_code == real.status_code == 200
+    assert set(unknown.json()) == set(real.json())
+    assert len(reset.sent) == sent_after_real == 1  # the unknown email added no mail
 
 
 def test_deactivated_account_cannot_request_a_code(reset):
@@ -102,7 +105,8 @@ def test_deactivated_account_cannot_request_a_code(reset):
         db.query(Employee).filter(Employee.email == email_of("anu")).update({Employee.is_active: 0})
         db.commit()
 
-    assert reset.request("anu").status_code == 404
+    response = reset.request("anu")
+    assert response.status_code == 200  # same answer as an unknown email
     assert reset.sent == []
 
 
