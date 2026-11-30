@@ -14,10 +14,9 @@ Keeping business logic here (not in routes) means:
   - Logic is easier to test
 
 FUNCTIONS IN THIS FILE:
-    compute_score(lead)         — calculates the 0–100 quality score
     check_duplicate(db, ...)    — checks for existing lead or contact with same phone/email
     auto_assign(db)             — picks the least-loaded active employee for auto-assignment
-    create_lead(db, ...)        — creates a new lead with score + dedup + auto-assign
+    create_lead(db, ...)        — creates a new lead with dedup + auto-assign
     list_leads(db, ...)         — paginated, filtered list of leads
     get_lead(db, id)            — single lead by id
     update_lead(db, ...)        — partial update of a lead
@@ -63,59 +62,6 @@ def _preload_display_relations(lead: Lead) -> None:
     """
     _ = lead.creator
     _ = lead.branch
-
-
-# ── Lead scoring ──────────────────────────────────────────────────────────────
-
-def compute_score(lead: Lead) -> int:
-    """
-    Calculate a quality score (0–100) for a lead.
-
-    WHY RULE-BASED?
-        Simple rule-based scoring is transparent and predictable. Staff can understand
-        why a lead has a certain score without needing data science expertise.
-        Machine learning scoring can be added later once enough conversion data exists.
-
-    HOW POINTS ARE EARNED:
-        Source (quality of the channel):
-          meta_ads → 30  (highest intent — they clicked a paid ad)
-          website  → 25  (came to us proactively)
-          whatsapp → 20  (reached out via messaging)
-          manual   → 10  (staff-entered — quality unknown)
-
-        Completeness (more data = easier to follow up):
-          phone        → +10
-          email        → +10
-          last_name    → +5
-
-        Engagement:
-          whatsapp_sent  → +10 (we made contact)
-          status = qualified → +5
-
-        Max = 100 (capped even if rules total higher)
-    """
-    score = 0
-
-    # Source points — keyed by lead_sources.id
-    # 1=Walk-in, 2=Referral, 3=Meta Ads, 4=Website, 5=WhatsApp, 6=JustDial, 7=GMB, 8=Field Visit
-    source_score = {1: 10, 2: 20, 3: 30, 4: 25, 5: 20, 6: 15, 7: 20, 8: 15}
-    score += source_score.get(lead.source_id or 0, 10)
-
-    # Completeness points
-    if lead.phone:
-        score += 10
-    if lead.email:
-        score += 10
-    if lead.last_name:
-        score += 5
-
-    # Engagement points
-    if lead.whatsapp_sent:
-        score += 10
-    if lead.status == "qualified":
-        score += 5
-
-    return min(score, 100)  # never exceed 100
 
 
 # ── Duplicate detection ───────────────────────────────────────────────────────
@@ -290,9 +236,8 @@ def create_lead(
       2. Dedup check (unless allow_duplicate=True)
       3. Auto-assign if assigned_to not provided
       4. Default branch_id to the creating employee's own branch, if any
-      5. Compute initial score
-      6. INSERT lead row (created_by = the employee who entered it, or None)
-      7. Queue WhatsApp welcome message (background task, best-effort)
+      5. INSERT lead row (created_by = the employee who entered it, or None)
+      6. Queue WhatsApp welcome message (background task, best-effort)
 
     created_by: employee.id of the staff member creating the lead (manual entry
     or an employee-run import). Pass None for the webhook/inbound channels
@@ -342,7 +287,6 @@ def create_lead(
     if assigned_to is None:
         assigned_to = auto_assign(db)
 
-    # Build the lead object (score computed after creation when we have all fields)
     lead = Lead(
         first_name=first_name,
         last_name=last_name,
@@ -357,12 +301,10 @@ def create_lead(
         assigned_to=assigned_to,
         created_by=created_by,
         branch_id=branch_id,
-        score=0,  # placeholder; re-computed below
         # created_at override: used when importing historical leads so the
         # original lead date is preserved rather than defaulting to now()
         **({"created_at": created_at} if created_at is not None else {}),
     )
-    lead.score = compute_score(lead)
     db.add(lead)
     try:
         db.flush()
@@ -568,8 +510,7 @@ def update_lead(db: Session, lead_id: int, *, actor_id: int | None = None, **fie
     Apply a partial update to a lead.
 
     Only the fields in `fields` are changed — fields not passed are left as-is.
-    Re-computes the score after any change. Status and assignee changes are
-    written to record_logs (the lead's timeline); other edits as one "edited" row.
+    Status and assignee changes are written to record_logs (the lead's timeline); other edits as one "edited" row.
     """
     from services.record_log_service import add_log
 
@@ -590,7 +531,6 @@ def update_lead(db: Session, lead_id: int, *, actor_id: int | None = None, **fie
     if "phone" in fields and fields["phone"]:
         lead.phone_key = compute_phone_key(fields["phone"])
 
-    lead.score = compute_score(lead)
     try:
         db.commit()
         db.refresh(lead)

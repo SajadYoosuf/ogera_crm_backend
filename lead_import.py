@@ -44,7 +44,7 @@ from models.employee import Employee
 from models.lead import Lead
 from models.lead_source import LeadSource
 from phone_utils import phone_key as compute_phone_key
-from services.lead_service import auto_assign, compute_score
+from services.lead_service import auto_assign
 
 HEADER_SCAN_ROWS = 10
 
@@ -312,11 +312,9 @@ def run_import(
             assigned_to=assigned_to,
             created_by=created_by,
             branch_id=branch_id,
-            score=0,
             # Only when the file had a readable date; otherwise the column default (import time) applies.
             **({"created_at": d["created_at"]} if d.get("created_at") else {}),
         )
-        lead.score = compute_score(lead)
         db.add(lead)
         created += 1
 

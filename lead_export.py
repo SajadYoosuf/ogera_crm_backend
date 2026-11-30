@@ -18,7 +18,7 @@ MEDIA_TYPES = {
 }
 
 HEADERS = [
-    "ID", "First name", "Last name", "Phone", "Source", "Branch", "Status", "Score",
+    "ID", "First name", "Last name", "Phone", "Source", "Branch", "Status",
     "WhatsApp sent", "Assigned to", "Created by", "Created at", "Address", "Tags", "Notes",
 ]
 
@@ -45,7 +45,6 @@ def build_rows(leads: list[Lead], employee_names: dict[int, str], source_names: 
             source_names.get(lead.source_id, "") if lead.source_id else "",
             lead.branch.name if lead.branch else "",
             _label(lead.status),
-            str(lead.score),
             "Yes" if lead.whatsapp_sent else "No",
             employee_names.get(lead.assigned_to, "") if lead.assigned_to else "",
             lead.creator.name if lead.creator else "",

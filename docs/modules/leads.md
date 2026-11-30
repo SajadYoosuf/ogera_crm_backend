@@ -55,7 +55,6 @@ Returns a paginated list of leads for the caller's tenant, newest first.
       "source_id": 3,
       "source_name": "Meta Ads",
       "status": "new",
-      "score": 55,
       "tags": ["hot"],
       "whatsapp_sent": true,
       "assigned_to": 7,
@@ -91,7 +90,6 @@ Returns the full lead record including `raw_payload`, `address`, `converted_at`,
   "source_id": 3,
   "source_name": "Meta Ads",
   "status": "new",
-  "score": 55,
   "notes": "Meta Ads: Summer campaign",
   "address": "Calicut, Kerala",
   "tags": ["hot"],
@@ -173,7 +171,6 @@ Staff member adds a new lead by hand (e.g. a walk-in visitor or a phone enquiry)
 - Phone is normalised: `+91 98765-43210` and `9876543210` both map to the same `phone_key`.
 - After creation, a WhatsApp welcome message is sent in the background (if phone is present).
 - If `assigned_to` is not set, the system auto-assigns to the employee with the fewest open leads.
-- `score` is computed automatically (0–100). See §4 for the scoring rules.
 
 ---
 
@@ -500,26 +497,9 @@ function onEdit(e) {
 
 ---
 
-## 4. Lead Scoring (0–100)
+## 4. Lead Scoring — removed
 
-The score is computed by `services/lead_service.py → compute_score()` on every create and update. It is stored on the row.
-
-| Rule | Points |
-|---|---|
-| Source = Meta Ads (3) | 30 |
-| Source = Website (4) | 25 |
-| Source = WhatsApp (5) | 20 |
-| Source = Referral (2) | 20 |
-| Source = GMB (7) | 20 |
-| Source = JustDial (6) | 15 |
-| Source = Field Visit (8) | 15 |
-| Source = Walk-in (1) | 10 |
-| Has phone | +10 |
-| Has email | +10 |
-| Has last name | +5 |
-| WhatsApp sent | +10 |
-| Status = qualified | +5 |
-| **Maximum** | **100** |
+Lead scoring (the 0–100 `score`) was removed for the MVP. The API no longer returns a `score` field, the CSV/XLSX export has no Score column, and `compute_score()` is gone. See `docs/changes/2026-12-01-remove-lead-scoring.md`.
 
 ---
 
@@ -868,7 +848,6 @@ Lead row inserted into ventino.leads
         │      Phone already in leads?  → 409, return existing id
         │      Phone already in contacts? → 409, return existing id
         │
-        ├─ 2. Score computed (0–100)
         │      source_id=3 (Meta Ads) → 30 pts
         │      has phone → +10 pts  ...etc
         │

@@ -13,7 +13,6 @@ COLUMN NOTES:
   created_by      — FK → employees.id (who entered this lead)
   assigned_to     — who is following up
   raw_payload     — original inbound JSON
-  score           — 0–100 quality score, computed on create/update
   whatsapp_sent   — True after the welcome template is sent
   tags            — searchable text array
   deleted_at      — soft-delete timestamp
@@ -29,7 +28,7 @@ COLUMN NOTES:
 """
 
 import datetime
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, SmallInteger, String, Text, func  # noqa: F401
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, String, Text, func  # noqa: F401
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -65,9 +64,6 @@ class Lead(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     address: Mapped[str | None] = mapped_column(Text)
     tags: Mapped[list | None] = mapped_column(ARRAY(Text))
-
-    # ── Quality score ─────────────────────────────────────────────────────────
-    score: Mapped[int] = mapped_column(SmallInteger, default=0)
 
     # ── WhatsApp outbound ─────────────────────────────────────────────────────
     whatsapp_sent: Mapped[bool] = mapped_column(Boolean, default=False)

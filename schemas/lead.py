@@ -89,7 +89,6 @@ class LeadResponse(BaseModel):
     source_id: int | None
     source_name: str | None = None
     status: str
-    score: int
     notes: str | None
     address: str | None
     tags: list[str] | None
@@ -120,7 +119,6 @@ class LeadListItem(BaseModel):
     source_id: int | None
     source_name: str | None = None
     status: str
-    score: int
     tags: list[str] | None = None
     whatsapp_sent: bool
     assigned_to: int | None
