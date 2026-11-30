@@ -50,10 +50,10 @@ from models.role import Role
 from models.whatsapp_config import WhatsAppConfig
 from models.whatsapp_message import WhatsAppMessage
 from models.whatsapp_template import WhatsAppTemplate
-from routes.contacts import _TIMELINE_LABELS as CONTACT_LOG_LABELS
-from routes.lead_interactions import _TIMELINE_LABELS as LEAD_LOG_LABELS, _enrich_many
+from routes.lead_interactions import _enrich_many
 from routes.lead_tasks import _conditions, _db_time
 from services import lead_access
+from services.timeline_service import label_for
 
 logger = logging.getLogger(__name__)
 
@@ -623,11 +623,10 @@ def _recent(db: Session, user: Employee, view: str, employee_id: int | None) -> 
 
     out = []
     for r in rows:
-        labels = LEAD_LOG_LABELS if r.entity_type == "lead" else CONTACT_LOG_LABELS
         out.append({
             "id": r.id, "entity_type": r.entity_type, "entity_id": r.entity_id,
             "name": records.get((r.entity_type, r.entity_id), ("Unknown", None))[0],
-            "label": labels.get(r.action, _humanize(r.action)), "detail": detail(r),
+            "label": label_for(r.entity_type, r.action) or _humanize(r.action), "detail": detail(r),
             "actor_name": people.get(r.actor_id), "created_at": _iso(r.created_at),
         })
     return out

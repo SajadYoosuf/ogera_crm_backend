@@ -137,6 +137,16 @@ def ensure_can_work_contact(employee: Employee, contact) -> None:
     )
 
 
+def ensure_can_reschedule_contact_task(employee: Employee, row) -> None:
+    """Heads, the task's assignee, or the employee who created it may reschedule a contact task."""
+    if is_head(employee) or row.assigned_to == employee.id or row.created_by == employee.id:
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="Only the assignee, the creator, or an admin or manager can reschedule this task",
+    )
+
+
 def ensure_can_edit_contact(employee: Employee, contact) -> None:
     """Edit requires ownership or head — open task alone is not enough."""
     if is_head(employee) or contact.assigned_to == employee.id or contact.created_by == employee.id:

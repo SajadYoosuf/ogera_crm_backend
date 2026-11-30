@@ -51,7 +51,8 @@ from auth import get_current_user, get_tenant_db
 from contact_lookup import get_live_contact
 from phone_utils import phone_key
 from request_context import client_platform
-from services.lead_access import is_head
+from services.lead_access import ensure_can_work_contact, is_head, open_task_contact_ids_for
+from services.timeline_service import build_timeline
 from models import Contact, ConsumerProfile, Employee, LeadSource, PartnerProfile, Role
 from models.lead_stage import LeadStage
 from models.pipeline_stage import PipelineStage
@@ -252,7 +253,12 @@ def contact_query(db: Session, f: dict, user: Employee):
     # which let any signed-in Sales Executive list/export every contact
     # company-wide. This is the fix for that.
     if not is_head(user):
-        q = q.filter(or_(Contact.assigned_to == user.id, Contact.created_by == user.id))
+        # A staff member also sees a contact while they hold an open (not completed) task on it.
+        q = q.filter(or_(
+            Contact.assigned_to == user.id,
+            Contact.created_by == user.id,
+            Contact.id.in_(open_task_contact_ids_for(user.id)),
+        ))
 
     # Apply each filter only if it was provided (avoids unnecessary WHERE clauses)
     if "contact_type" in f:
@@ -1213,78 +1219,12 @@ def set_contact_stage(
 
 # ── Timeline ──────────────────────────────────────────────────────────────────
 
-_TIMELINE_LABELS = {
-    "created": "Contact created",
-    "edited": "Contact edited",
-    "stage_changed": "Stage changed",
-    "assigned": "Contact assigned",
-    "activity_logged": "Activity logged",
-    "task_created": "Follow-up scheduled",
-    "task_completed": "Follow-up completed",
-    "task_status_changed": "Follow-up status changed",
-    "task_rescheduled": "Follow-up rescheduled",
-    "task_reassigned": "Follow-up reassigned",
-    "task_deleted": "Follow-up deleted",
-    "log_deleted": "Activity deleted",
-}
-
-
 @router.get("/{contact_id}/timeline", summary="History of a contact, newest first")
 def contact_timeline(
     contact_id: int,
     db: Session = Depends(get_tenant_db),
     current_user: Employee = Depends(get_current_user),
 ):
-    from sqlalchemy import select as sa_select
-    from services.lead_access import ensure_can_work_contact
     contact = get_live_contact(db, contact_id)
     ensure_can_work_contact(current_user, contact)
-
-    rows = db.scalars(
-        sa_select(RecordLog)
-        .where(RecordLog.entity_type == "contact", RecordLog.entity_id == contact_id)
-        .order_by(RecordLog.created_at.desc(), RecordLog.id.desc())
-    ).all()
-
-    assignee_actions = {"assigned", "task_reassigned"}
-    ids = {r.actor_id for r in rows if r.actor_id}
-    ids |= {int(r.new_value) for r in rows if r.action in assignee_actions and r.new_value and r.new_value.isdigit()}
-    names: dict[int, str] = {}
-    if ids:
-        from sqlalchemy import select as _sel
-        names = {r.id: r.name for r in db.execute(_sel(Employee.id, Employee.name).where(Employee.id.in_(ids))).all()}
-
-    stage_actions = {"stage_changed"}
-    stage_ids_needed = {int(r.new_value) for r in rows if r.action in stage_actions and r.new_value and r.new_value.isdigit()}
-    stage_names: dict[str, str] = {}
-    if stage_ids_needed:
-        pass  # new_value already holds the slug string from add_log
-
-    def _detail(r: RecordLog) -> str | None:
-        if r.action in assignee_actions:
-            if not r.new_value:
-                return "Unassigned"
-            emp = names.get(int(r.new_value)) if r.new_value.isdigit() else None
-            return f"Assigned to {emp}" if emp else "Assigned to an employee"
-        if r.action == "stage_changed":
-            parts = []
-            if r.old_value:
-                parts.append(r.old_value.replace("_", " ").capitalize())
-            if r.new_value:
-                parts.append(r.new_value.replace("_", " ").capitalize())
-            return " → ".join(parts) if parts else None
-        return None
-
-    return [
-        {
-            "id": r.id,
-            "action": r.action,
-            "label": _TIMELINE_LABELS.get(r.action, r.action.replace("_", " ").capitalize()),
-            "detail": _detail(r),
-            "actor_name": names.get(r.actor_id),
-            "old_value": r.old_value,
-            "new_value": r.new_value,
-            "created_at": r.created_at,
-        }
-        for r in rows
-    ]
+    return build_timeline(db, "contact", contact_id)

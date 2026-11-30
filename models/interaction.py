@@ -64,4 +64,7 @@ class Interaction(Base):
         Index("idx_interactions_assigned", "assigned_to"),
         Index("idx_interactions_kind", "kind"),
         Index("idx_interactions_status", "status"),
+        # Added by migrations/002_contact_interactions.py (timelines, Tasks page, visibility check).
+        Index("idx_interactions_entity_kind", "entity_type", "entity_id", "kind"),
+        Index("idx_interactions_assignee_status", "assigned_to", "status"),
     )

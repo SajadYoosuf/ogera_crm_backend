@@ -339,7 +339,7 @@ def reschedule_task(
     row = _get_interaction(db, iid, contact_id)
     if row.kind != "task":
         raise HTTPException(400, detail="Only tasks can be rescheduled")
-    lead_access.ensure_can_modify_interaction(current_user, row.assigned_to)
+    lead_access.ensure_can_reschedule_contact_task(current_user, row)
 
     old_due = row.due_at
     row.due_at = body.due_at

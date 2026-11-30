@@ -41,6 +41,7 @@ import services.lead_service as lead_svc
 from services import lead_access
 from services.notification_service import create_notification
 from services.record_log_service import add_log
+from services.timeline_service import build_timeline
 
 logger = logging.getLogger(__name__)
 
@@ -181,66 +182,14 @@ def list_interactions(
     return _enrich_many(db, list(rows))
 
 
-_TIMELINE_LABELS = {
-    "created": "Lead created",
-    "edited": "Lead edited",
-    "status_changed": "Status changed",
-    "assigned": "Lead assigned",
-    "converted": "Converted to contact",
-    "activity_logged": "Activity logged",
-    "task_created": "Follow-up scheduled",
-    "task_completed": "Follow-up completed",
-    "task_status_changed": "Follow-up status changed",
-    "task_rescheduled": "Follow-up rescheduled",
-    "task_reassigned": "Follow-up reassigned",
-    "task_deleted": "Follow-up deleted",
-    "log_deleted": "Activity deleted",
-}
-
-
 @router.get("/leads/{lead_id}/timeline", summary="History of a lead, newest first")
 def lead_timeline(
     lead_id: int,
     db: Session = Depends(get_tenant_db),
     current_user: Employee = Depends(get_current_user),
 ):
-    from models.record_log import RecordLog
-
     lead_access.ensure_can_work_lead(current_user, _lead_for(db, lead_id))
-    rows = db.scalars(
-        select(RecordLog)
-        .where(RecordLog.entity_type == "lead", RecordLog.entity_id == lead_id)
-        .order_by(RecordLog.created_at.desc(), RecordLog.id.desc())
-    ).all()
-    # Assignment rows store the employee id in new_value; resolve it to a name for the detail line.
-    assignee_actions = {"assigned", "task_reassigned"}
-    ids = {r.actor_id for r in rows if r.actor_id}
-    ids |= {int(r.new_value) for r in rows if r.action in assignee_actions and r.new_value and r.new_value.isdigit()}
-    names = {}
-    if ids:
-        names = {r.id: r.name for r in db.execute(select(Employee.id, Employee.name).where(Employee.id.in_(ids))).all()}
-
-    def _detail(r: RecordLog) -> str | None:
-        if r.action not in assignee_actions:
-            return None
-        if not r.new_value:
-            return "Unassigned"
-        assignee = names.get(int(r.new_value)) if r.new_value.isdigit() else None
-        return f"Assigned to {assignee}" if assignee else "Assigned to an employee"
-
-    return [
-        {
-            "id": r.id,
-            "action": r.action,
-            "label": _TIMELINE_LABELS.get(r.action, r.action.replace("_", " ").capitalize()),
-            "detail": _detail(r),
-            "actor_name": names.get(r.actor_id),
-            "old_value": r.old_value,
-            "new_value": r.new_value,
-            "created_at": r.created_at,
-        }
-        for r in rows
-    ]
+    return build_timeline(db, "lead", lead_id)
 
 
 @router.post("/leads/{lead_id}/interactions/log", status_code=201, summary="Log an activity on a lead")
