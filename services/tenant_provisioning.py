@@ -7,10 +7,14 @@ What one call does (PostgreSQL):
   3. CREATE SCHEMA <schema_name>, then SET LOCAL search_path to it, so the tenant tables
      are created inside that schema.
   4. Creates every tenant table (the models with no explicit schema).
-  5. Seeds the standard roles, the default dropdown options and pipeline stages.
+  5. Seeds the starting values every company needs: roles, lead sources, lead statuses,
+     dropdown options and pipeline stages. Branches are NOT seeded; each company adds its own
+     in Settings.
   6. Creates the owner as an active admin employee and registers the email in
      public.employee_tenant_map, so the owner can log in.
   7. Commits once. Any failure rolls everything back, so no half-built company is left.
+
+Only this file decides what a new company starts with. Nothing here copies another company's rows.
 
 SQLite (tests only) has no schemas: step 3 is skipped and the tables already exist.
 """
@@ -24,27 +28,57 @@ from sqlmodel import Session, SQLModel
 import settings_catalog
 from auth import get_password_hash
 from database import DATABASE_URL, _validate_schema_name, engine
-from models import Employee, EmployeeLookup, Role, Tenant, TenantProfile
+from models import Employee, EmployeeLookup, LeadSource, LeadStatus, Role, Tenant, TenantProfile
 from schemas.platform_tenant import TenantCreate
 
 logger = logging.getLogger(__name__)
 
-_ADMIN_MODULES = ("leads", "contacts", "employees", "settings", "team", "integrations", "lead_statuses", "company")
+_ADMIN_MODULES = (
+    "team", "leads", "company", "contacts", "settings", "employees", "integrations",
+    "lead_statuses", "whatsapp_settings",
+)
 _NO_ACCESS = {m: "" for m in _ADMIN_MODULES}
 
-# Same built-in roles as scripts/new_tenant/init_tenant_schema.sql. Admin and manager match the
-# permissions the test seed uses for production. The other roles are a starting point only:
-# review them in Settings → Roles before relying on them.
+# Roles that can never be deleted or deactivated. Enforced in routes/roles.py.
+PROTECTED_ROLE_SLUGS = frozenset({"admin", "manager"})
+
+# Roles every company starts with. admin and manager are the head-office roles the code relies on.
+# sales_executive and tele_caller are the default staff roles the code relies on too (the
+# new-employee default, the dashboards). Any other role a company needs is created in Settings → Roles.
+# Permissions match the Ventino production roles.
 STANDARD_ROLES: dict[str, tuple[str, dict, bool]] = {
     "admin": ("Admin", {m: "crud" for m in _ADMIN_MODULES}, True),
     "manager": ("Manager", {**_NO_ACCESS, "leads": "crud", "contacts": "crud", "employees": "crud",
-                            "settings": "r", "integrations": "ru"}, True),
-    "team_lead": ("Team Lead", {**_NO_ACCESS, "leads": "cru", "contacts": "cru", "team": "r"}, False),
+                            "settings": "r", "integrations": "ru", "whatsapp_settings": "crud"}, True),
     "sales_executive": ("Sales Executive", {**_NO_ACCESS, "leads": "cru", "contacts": "cru"}, False),
-    "tele_caller": ("Tele Caller", {**_NO_ACCESS, "leads": "cru", "contacts": "cru"}, False),
-    "field_executive": ("Field Executive", {**_NO_ACCESS, "leads": "cru", "contacts": "cru"}, False),
-    "support": ("Support", {**_NO_ACCESS, "contacts": "r"}, False),
+    "tele_caller": ("Tele Caller", {**_NO_ACCESS, "leads": "cr", "contacts": "r"}, False),
 }
+
+# Lead sources every company starts with (name, slug). slug "field_visit" is locked in settings_catalog.
+STANDARD_LEAD_SOURCES: list[tuple[str, str]] = [
+    ("Walk-in", "walk_in"),
+    ("Referral", "referral"),
+    ("Meta Ads", "meta_ads"),
+    ("Website", "website"),
+    ("WhatsApp", "whatsapp"),
+    ("JustDial", "justdial"),
+    ("GMB", "gmb"),
+    ("Field Visit", "field_visit"),
+]
+
+# Lead statuses every company starts with (slug, name, sort_order). "new" is locked; "converted" is
+# not a row (it is set by the convert action). Companies can rename, reorder or add statuses in Settings.
+STANDARD_LEAD_STATUSES: list[tuple[str, str, int]] = [
+    ("new", "New", 0),
+    ("attempt_to_contact", "Attempt to Contact", 1),
+    ("contact_in_future", "Contact in Future", 2),
+    ("contacted", "Contacted", 3),
+    ("junk_lead", "Junk Lead", 4),
+    ("not_contacted", "Not Contacted", 5),
+    ("lost_lead", "Lost Lead", 6),
+    ("pre_qualified", "Pre-Qualified", 7),
+    ("not_qualified", "Not Qualified", 8),
+]
 
 _RESERVED_SCHEMAS = {"public", "information_schema"}
 
@@ -80,8 +114,22 @@ def _ensure_free(db: Session, name: str, schema: str, owner_email: str) -> None:
 def _seed_roles(db: Session) -> None:
     for slug, (label, permissions, see_all) in STANDARD_ROLES.items():
         if db.scalar(select(Role.id).where(Role.slug == slug)) is None:
-            db.add(Role(slug=slug, name=label, permissions=permissions,
-                        see_all_records=see_all, is_system=1))
+            db.add(Role(slug=slug, name=label, permissions=permissions, see_all_records=see_all,
+                        is_system=1 if slug in PROTECTED_ROLE_SLUGS else 0))
+    db.flush()
+
+
+def _seed_lead_sources(db: Session) -> None:
+    for name, slug in STANDARD_LEAD_SOURCES:
+        if db.scalar(select(LeadSource.id).where(LeadSource.slug == slug)) is None:
+            db.add(LeadSource(name=name, slug=slug, is_active=1))
+    db.flush()
+
+
+def _seed_lead_statuses(db: Session) -> None:
+    for slug, name, sort_order in STANDARD_LEAD_STATUSES:
+        if db.scalar(select(LeadStatus.id).where(LeadStatus.slug == slug)) is None:
+            db.add(LeadStatus(slug=slug, name=name, sort_order=sort_order, is_active=True))
     db.flush()
 
 
@@ -112,6 +160,8 @@ def create_tenant(data: TenantCreate) -> dict:
             SQLModel.metadata.create_all(db.connection(), tables=tenant_tables)
 
             _seed_roles(db)
+            _seed_lead_sources(db)
+            _seed_lead_statuses(db)
             admin_role = db.scalar(select(Role).where(Role.slug == "admin"))
             db.add(Employee(
                 name=data.owner_name,

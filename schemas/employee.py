@@ -25,8 +25,6 @@ _PHONE_RE = re.compile(r"^\+?[0-9]{7,15}$")
 # whether it actually exists in the roles table is checked in the route.
 RoleSlug = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,39}$")]
 
-VALID_BRANCHES = {"malappuram", "perinthalmanna", "kottakkal"}
-
 
 def _validate_phone(v: str | None) -> str | None:
     """Strip spaces/dashes, validate format, and normalize to last 10 digits.
@@ -88,14 +86,6 @@ class EmployeeBase(BaseModel):
     @classmethod
     def clean_phone(cls, v: str | None) -> str | None:
         return _validate_phone(v)
-
-    @field_validator("branch", mode="after")
-    @classmethod
-    def validate_branch(cls, v: str | None) -> str | None:
-        if v is not None and v not in VALID_BRANCHES:
-            raise ValueError(f"Branch must be one of: {', '.join(sorted(VALID_BRANCHES))}")
-        return v
-
 
 class EmployeeCreate(EmployeeBase):
     """Request body for POST /employees. Password is required at creation."""

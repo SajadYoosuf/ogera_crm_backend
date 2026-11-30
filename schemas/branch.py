@@ -1,4 +1,6 @@
-from pydantic import BaseModel, ConfigDict
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class BranchResponse(BaseModel):
@@ -15,3 +17,12 @@ class BranchResponse(BaseModel):
     name: str
     code: str
     is_active: bool
+
+
+class BranchCreate(BaseModel):
+    name: Annotated[str, Field(min_length=2, max_length=100)]
+
+
+class BranchUpdate(BaseModel):
+    name: Annotated[str, Field(min_length=2, max_length=100)] | None = None
+    is_active: bool | None = None
