@@ -9,7 +9,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 from sqlalchemy import select, update
 from auth import get_current_user, get_password_hash, get_tenant_db, require_admin_or_manager
-from database import get_db, get_public_db
 from mailer import send_employee_credentials, send_password_changed_notice
 from models import Employee, EmployeeLookup, FcmDevice, Role, Tenant
 from models.branch import Branch
@@ -137,10 +136,34 @@ def _phone_taken(db: Session, phone: str, exclude_id: int | None = None) -> bool
     return q.first() is not None
 
 
+def _email_in_login_lookup(db: Session, email: str) -> bool:
+    """True if any tenant already uses this email to log in (public.employee_tenant_map)."""
+    return db.scalar(select(EmployeeLookup.email).where(EmployeeLookup.email == email.lower())) is not None
+
+
+def _tenant_id_for(db: Session, schema: str) -> int:
+    """public.tenants.id of the tenant schema this request runs in."""
+    tenant_id = db.scalar(select(Tenant.id).where(Tenant.schema_name == schema))
+    if tenant_id is None:
+        raise HTTPException(status_code=503, detail="Server unavailable, please retry in a moment")
+    return tenant_id
+
+
+def _commit(db: Session) -> None:
+    """
+    Commit the request's transaction. The tenant session shares one connection with the login
+    lookup (public.employee_tenant_map), so employee and lookup rows commit or fail together.
+    Session.commit() alone does not end a transaction the session joined, so the connection is
+    committed as well; the write is then durable before the response is sent.
+    """
+    db.commit()
+    db.connection().commit()
+
+
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 @router.get("/directory", summary="Staff directory")
-def employee_directory(db: Session = Depends(get_db), viewer: Employee = Depends(get_current_user)):
+def employee_directory(db: Session = Depends(get_tenant_db), viewer: Employee = Depends(get_current_user)):
     """Active staff with id, name, role slug and phone, for assignee pickers and the staff directory.
     Admin accounts are hidden from all viewers; manager accounts are hidden from manager viewers.
     """
@@ -166,7 +189,7 @@ def list_employees(
     role: str | None = Query(None, pattern=r"^[a-z][a-z0-9_]{1,39}$", description="Role slug, e.g. sales_executive"),
     is_active: bool | None = None,
     search: str | None = Query(None, max_length=100, description="Matches name, email or phone"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     viewer: Employee = Depends(get_current_user),
     platform: str = Depends(client_platform),
 ):
@@ -225,7 +248,7 @@ def list_employees(
 @router.get("/{employee_id}", response_model=EmployeeResponse, summary="Get an employee")
 def get_employee(
     employee_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     viewer: Employee = Depends(get_current_user),
 ):
     """One employee by id. Sales executives may only fetch their own record."""
@@ -242,7 +265,7 @@ def get_employee(
 @router.post("", response_model=EmployeeCreateResponse, status_code=201, summary="Create an employee")
 def create_employee(
     body: EmployeeCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     actor: Employee = Depends(manage_employees),
 ):
     """Admin or manager creates an employee. The role must exist and be active.
@@ -250,7 +273,8 @@ def create_employee(
     """
     role_row = _ensure_role_assignable(db, body.role, actor=actor)
 
-    if _email_taken(db, body.email):
+    # The email must be free in this tenant and in every other tenant's login lookup.
+    if _email_taken(db, body.email) or _email_in_login_lookup(db, body.email):
         raise HTTPException(status_code=409, detail=DUPLICATE_EMAIL)
     if body.phone and _phone_taken(db, body.phone):
         raise HTTPException(status_code=409, detail=DUPLICATE_PHONE)
@@ -264,8 +288,10 @@ def create_employee(
         password_hash=get_password_hash(body.password),
     )
     db.add(employee)
+    # Without this row the new employee cannot log in: login finds the tenant through it.
+    db.add(EmployeeLookup(email=employee.email, tenant_id=_tenant_id_for(db, actor._tenant_schema)))
     try:
-        db.commit()
+        _commit(db)
     except IntegrityError as exc:
         db.rollback()
         detail = DUPLICATE_PHONE if "phone" in str(exc.orig).lower() else DUPLICATE_EMAIL
@@ -294,7 +320,6 @@ def update_employee(
     employee_id: int,
     body: EmployeeUpdate,
     db: Session = Depends(get_tenant_db),
-    db_public: Session = Depends(get_public_db),
     actor: Employee = Depends(manage_employees),
 ):
     """Admin or manager edits an employee. Only the sent fields are changed."""
@@ -330,23 +355,23 @@ def update_employee(
         raise HTTPException(status_code=409, detail=DUPLICATE_PHONE)
 
     # Login finds the account through public.employee_tenant_map, so it must follow an email change.
+    # That row lives in the same database and shares this session's transaction, so the employee
+    # row and the lookup row either both change or neither does.
     old_email = employee.email.lower()
     email_changes = "email" in data and data["email"] != old_email
     if email_changes:
-        if db_public.scalar(select(EmployeeLookup.email).where(EmployeeLookup.email == data["email"])):
+        if _email_in_login_lookup(db, data["email"]):
             raise HTTPException(status_code=409, detail=DUPLICATE_EMAIL)
-        tenant = db_public.scalar(select(Tenant).where(Tenant.schema_name == actor._tenant_schema))
-        if tenant is None:
-            raise HTTPException(status_code=503, detail="Server unavailable, please retry in a moment")
-        moved = db_public.execute(
+        tenant_id = _tenant_id_for(db, actor._tenant_schema)
+        moved = db.execute(
             update(EmployeeLookup)
-            .where(EmployeeLookup.email == old_email, EmployeeLookup.tenant_id == tenant.id)
+            .where(EmployeeLookup.email == old_email, EmployeeLookup.tenant_id == tenant_id)
             .values(email=data["email"])
         )
         if moved.rowcount == 0:
             # No lookup row existed for this employee (e.g. created before lookups were kept), so add one.
-            db_public.add(EmployeeLookup(email=data["email"], tenant_id=tenant.id))
-        db_public.flush()
+            db.add(EmployeeLookup(email=data["email"], tenant_id=tenant_id))
+        db.flush()
 
     if "branch" in data:
         employee.branch_id = _branch_id_for(db, data.pop("branch"))
@@ -371,18 +396,14 @@ def update_employee(
         db.query(FcmDevice).filter(FcmDevice.employee_id == employee.id).delete(synchronize_session=False)
 
     try:
-        db.commit()
+        _commit(db)
     except IntegrityError as exc:
         db.rollback()
-        db_public.rollback()
         detail = DUPLICATE_PHONE if "phone" in str(exc.orig).lower() else DUPLICATE_EMAIL
         raise HTTPException(status_code=409, detail=detail)
     except Exception:
         db.rollback()
-        db_public.rollback()
         raise
-    if email_changes:
-        db_public.commit()
 
     db.refresh(employee)
     if password_changed:
@@ -403,7 +424,7 @@ def update_employee(
 @router.delete("/{employee_id}", status_code=204, summary="Delete an employee")
 def delete_employee(
     employee_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     actor: Employee = Depends(manage_employees),
 ):
     """Soft delete. The row is kept for history and the employee is deactivated.
@@ -417,7 +438,13 @@ def delete_employee(
     employee.is_active = 0
     employee.phone = None
     db.query(FcmDevice).filter(FcmDevice.employee_id == employee.id).delete(synchronize_session=False)
-    db.commit()
+    # Remove the login route so the deleted account can no longer be found at sign-in. The tenant row
+    # keeps the email reserved for this tenant (see _email_taken), so it cannot be reused here.
+    db.query(EmployeeLookup).filter(
+        EmployeeLookup.email == employee.email.lower(),
+        EmployeeLookup.tenant_id == _tenant_id_for(db, actor._tenant_schema),
+    ).delete(synchronize_session=False)
+    _commit(db)
 
 
 class _FcmTokenBody(BaseModel):
