@@ -41,7 +41,7 @@ def parse(**over) -> WhatsAppTemplateInput:
 
 
 def connect(client, headers):
-    assert client.put("/whatsapp/config", headers=headers, json=CONFIG).status_code == 200
+    assert client.put("/api/v1/whatsapp/config", headers=headers, json=CONFIG).status_code == 200
 
 
 class FakeMeta:
@@ -73,7 +73,7 @@ def fake(monkeypatch):
 
 
 def make_draft(client, headers, **over) -> dict:
-    response = client.post("/whatsapp/templates", headers=headers, json=tpl(**over))
+    response = client.post("/api/v1/whatsapp/templates", headers=headers, json=tpl(**over))
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -159,12 +159,12 @@ def test_create_saves_a_draft_without_calling_meta(client, login, fake):
     assert created["status"] == "DRAFT" and created["meta_template_id"] is None
     assert created["body_variable_count"] == 2 and created["can_edit"] and created["can_submit"]
     assert fake.submitted == []
-    assert client.get(f"/whatsapp/templates/{created['id']}", headers=headers).json()["name"] == "order_update"
+    assert client.get(f"/api/v1/whatsapp/templates/{created['id']}", headers=headers).json()["name"] == "order_update"
 
 
 def test_invalid_template_is_refused_with_the_rule_sentence(client, login):
     headers, _ = login("admin")
-    response = client.post("/whatsapp/templates", headers=headers, json=tpl(name="Bad Name"))
+    response = client.post("/api/v1/whatsapp/templates", headers=headers, json=tpl(name="Bad Name"))
     assert response.status_code == 422
     assert response.json()["detail"] == "The name can use only lowercase letters, numbers and underscores."
 
@@ -172,8 +172,8 @@ def test_invalid_template_is_refused_with_the_rule_sentence(client, login):
 def test_same_name_and_language_conflicts_but_another_language_is_fine(client, login):
     headers, _ = login("admin")
     make_draft(client, headers)
-    assert client.post("/whatsapp/templates", headers=headers, json=tpl()).status_code == 409
-    assert client.post("/whatsapp/templates", headers=headers, json=tpl(language="ml")).status_code == 201
+    assert client.post("/api/v1/whatsapp/templates", headers=headers, json=tpl()).status_code == 409
+    assert client.post("/api/v1/whatsapp/templates", headers=headers, json=tpl(language="ml")).status_code == 201
 
 
 def test_list_filters_by_status_and_name(client, login, fake):
@@ -181,11 +181,11 @@ def test_list_filters_by_status_and_name(client, login, fake):
     connect(client, headers)
     a = make_draft(client, headers, name="alpha_one")
     make_draft(client, headers, name="beta_two")
-    client.post(f"/whatsapp/templates/{a['id']}/submit", headers=headers)
+    client.post(f"/api/v1/whatsapp/templates/{a['id']}/submit", headers=headers)
 
-    assert client.get("/whatsapp/templates", headers=headers).json()["total"] == 2
-    assert [t["name"] for t in client.get("/whatsapp/templates?status=draft", headers=headers).json()["items"]] == ["beta_two"]
-    assert [t["name"] for t in client.get("/whatsapp/templates?search=ALPHA", headers=headers).json()["items"]] == ["alpha_one"]
+    assert client.get("/api/v1/whatsapp/templates", headers=headers).json()["total"] == 2
+    assert [t["name"] for t in client.get("/api/v1/whatsapp/templates?status=draft", headers=headers).json()["items"]] == ["beta_two"]
+    assert [t["name"] for t in client.get("/api/v1/whatsapp/templates?search=ALPHA", headers=headers).json()["items"]] == ["alpha_one"]
 
 
 def test_submit_sends_metas_payload_and_stores_its_id_and_status(client, login, fake):
@@ -193,19 +193,19 @@ def test_submit_sends_metas_payload_and_stores_its_id_and_status(client, login, 
     connect(client, headers)
     draft = make_draft(client, headers)
 
-    submitted = client.post(f"/whatsapp/templates/{draft['id']}/submit", headers=headers).json()
+    submitted = client.post(f"/api/v1/whatsapp/templates/{draft['id']}/submit", headers=headers).json()
     assert submitted["meta_template_id"] == "555000111" and submitted["status"] == "PENDING"
     assert submitted["can_submit"] is False and submitted["can_edit"] is False
     creds, payload = fake.submitted[0]
     assert creds.waba_id == CONFIG["waba_id"] and creds.access_token == CONFIG["access_token"]
     assert payload["name"] == "order_update" and payload["category"] == "UTILITY" and payload["language"] == "en_US"
-    assert client.post(f"/whatsapp/templates/{draft['id']}/submit", headers=headers).status_code == 409
+    assert client.post(f"/api/v1/whatsapp/templates/{draft['id']}/submit", headers=headers).status_code == 409
 
 
 def test_submit_needs_whatsapp_connected_first(client, login, fake):
     headers, _ = login("admin")
     draft = make_draft(client, headers)
-    response = client.post(f"/whatsapp/templates/{draft['id']}/submit", headers=headers)
+    response = client.post(f"/api/v1/whatsapp/templates/{draft['id']}/submit", headers=headers)
     assert response.status_code == 409 and "Connect WhatsApp" in response.json()["detail"]
 
 
@@ -215,9 +215,9 @@ def test_metas_refusal_is_shown_and_kept_on_the_draft(client, login, fake):
     draft = make_draft(client, headers)
     fake.submit_result = meta.MetaApiError("Template name already exists in this language", 400)
 
-    response = client.post(f"/whatsapp/templates/{draft['id']}/submit", headers=headers)
+    response = client.post(f"/api/v1/whatsapp/templates/{draft['id']}/submit", headers=headers)
     assert response.status_code == 400 and "already exists" in response.json()["detail"]
-    row = client.get(f"/whatsapp/templates/{draft['id']}", headers=headers).json()
+    row = client.get(f"/api/v1/whatsapp/templates/{draft['id']}", headers=headers).json()
     assert row["status"] == "DRAFT" and row["meta_template_id"] is None and "already exists" in row["submission_error"]
 
 
@@ -225,14 +225,14 @@ def test_authentication_templates_are_not_sent(client, login, fake):
     headers, _ = login("admin")
     connect(client, headers)
     draft = make_draft(client, headers, category="AUTHENTICATION")
-    assert client.post(f"/whatsapp/templates/{draft['id']}/submit", headers=headers).status_code == 422
+    assert client.post(f"/api/v1/whatsapp/templates/{draft['id']}/submit", headers=headers).status_code == 422
     assert fake.submitted == []
 
 
 def test_editing_a_draft_is_local_and_may_rename(client, login, fake):
     headers, _ = login("admin")
     draft = make_draft(client, headers)
-    response = client.put(f"/whatsapp/templates/{draft['id']}", headers=headers, json=tpl(name="renamed", body_text="Hello {{1}}", sample_values={"body": ["Anu"]}))
+    response = client.put(f"/api/v1/whatsapp/templates/{draft['id']}", headers=headers, json=tpl(name="renamed", body_text="Hello {{1}}", sample_values={"body": ["Anu"]}))
     assert response.status_code == 200 and response.json()["name"] == "renamed"
     assert fake.edited == []
 
@@ -241,19 +241,19 @@ def test_editing_a_submitted_template_goes_back_to_meta_and_to_pending(client, l
     headers, _ = login("admin")
     connect(client, headers)
     draft = make_draft(client, headers)
-    client.post(f"/whatsapp/templates/{draft['id']}/submit", headers=headers)
+    client.post(f"/api/v1/whatsapp/templates/{draft['id']}/submit", headers=headers)
     with SessionLocal() as db:  # Meta approved it
         row = db.get(WhatsAppTemplate, draft["id"])
         row.status = "APPROVED"
         db.commit()
 
     body = tpl(body_text="Hi {{1}}, thanks!", sample_values={"body": ["Anu"]})
-    response = client.put(f"/whatsapp/templates/{draft['id']}", headers=headers, json=body)
+    response = client.put(f"/api/v1/whatsapp/templates/{draft['id']}", headers=headers, json=body)
     assert response.status_code == 200 and response.json()["status"] == "PENDING"
     meta_id, components, category = fake.edited[0]
     assert meta_id == "555000111" and components[0]["text"] == "Hi {{1}}, thanks!" and category is None
 
-    renamed = client.put(f"/whatsapp/templates/{draft['id']}", headers=headers, json={**body, "name": "other"})
+    renamed = client.put(f"/api/v1/whatsapp/templates/{draft['id']}", headers=headers, json={**body, "name": "other"})
     assert renamed.status_code == 409  # still PENDING after the edit, so it is locked anyway
 
 
@@ -261,11 +261,11 @@ def test_a_submitted_template_cannot_change_name_or_language(client, login, fake
     headers, _ = login("admin")
     connect(client, headers)
     draft = make_draft(client, headers)
-    client.post(f"/whatsapp/templates/{draft['id']}/submit", headers=headers)
+    client.post(f"/api/v1/whatsapp/templates/{draft['id']}/submit", headers=headers)
     with SessionLocal() as db:
         db.get(WhatsAppTemplate, draft["id"]).status = "REJECTED"
         db.commit()
-    response = client.put(f"/whatsapp/templates/{draft['id']}", headers=headers, json=tpl(name="other"))
+    response = client.put(f"/api/v1/whatsapp/templates/{draft['id']}", headers=headers, json=tpl(name="other"))
     assert response.status_code == 422 and "cannot be changed" in response.json()["detail"]
     assert fake.edited == []
 
@@ -274,8 +274,8 @@ def test_a_template_under_review_cannot_be_edited(client, login, fake):
     headers, _ = login("admin")
     connect(client, headers)
     draft = make_draft(client, headers)
-    client.post(f"/whatsapp/templates/{draft['id']}/submit", headers=headers)  # PENDING
-    response = client.put(f"/whatsapp/templates/{draft['id']}", headers=headers, json=tpl())
+    client.post(f"/api/v1/whatsapp/templates/{draft['id']}/submit", headers=headers)  # PENDING
+    response = client.put(f"/api/v1/whatsapp/templates/{draft['id']}", headers=headers, json=tpl())
     assert response.status_code == 409 and "pending" in response.json()["detail"]
 
 
@@ -283,14 +283,14 @@ def test_delete_removes_it_on_meta_too(client, login, fake):
     headers, _ = login("admin")
     connect(client, headers)
     submitted = make_draft(client, headers)
-    client.post(f"/whatsapp/templates/{submitted['id']}/submit", headers=headers)
+    client.post(f"/api/v1/whatsapp/templates/{submitted['id']}/submit", headers=headers)
     local_only = make_draft(client, headers, name="just_a_draft")
 
-    assert client.delete(f"/whatsapp/templates/{submitted['id']}", headers=headers).status_code == 204
-    assert client.delete(f"/whatsapp/templates/{local_only['id']}", headers=headers).status_code == 204
+    assert client.delete(f"/api/v1/whatsapp/templates/{submitted['id']}", headers=headers).status_code == 204
+    assert client.delete(f"/api/v1/whatsapp/templates/{local_only['id']}", headers=headers).status_code == 204
     assert fake.deleted == [("order_update", "555000111")]
-    assert client.get("/whatsapp/templates", headers=headers).json()["total"] == 0
-    assert client.get(f"/whatsapp/templates/{submitted['id']}", headers=headers).status_code == 404
+    assert client.get("/api/v1/whatsapp/templates", headers=headers).json()["total"] == 0
+    assert client.get(f"/api/v1/whatsapp/templates/{submitted['id']}", headers=headers).status_code == 404
 
 
 def test_sync_creates_and_updates_from_meta_and_leaves_unknown_drafts_alone(client, login, fake):
@@ -305,13 +305,13 @@ def test_sync_creates_and_updates_from_meta_and_leaves_unknown_drafts_alone(clie
         {"id": "901", "name": "made_in_meta", "language": "ml", "status": "REJECTED", "category": "UTILITY",
          "components": [{"type": "BODY", "text": "Hi"}]},
     ]
-    result = client.post("/whatsapp/templates/sync", headers=headers).json()
+    result = client.post("/api/v1/whatsapp/templates/sync", headers=headers).json()
     assert result == {"fetched": 2, "created": 1, "updated": 1}
 
-    updated = client.get(f"/whatsapp/templates/{existing['id']}", headers=headers).json()
+    updated = client.get(f"/api/v1/whatsapp/templates/{existing['id']}", headers=headers).json()
     assert updated["status"] == "APPROVED" and updated["meta_template_id"] == "900" and updated["quality_score"] == "GREEN"
     assert updated["body_text"] == "Hello {{1}}" and updated["footer_text"] == "Ventino"
-    names = {t["name"]: t for t in client.get("/whatsapp/templates", headers=headers).json()["items"]}
+    names = {t["name"]: t for t in client.get("/api/v1/whatsapp/templates", headers=headers).json()["items"]}
     assert set(names) == {"only_local", "from_meta", "made_in_meta"}
     assert names["only_local"]["status"] == "DRAFT"
     assert names["made_in_meta"]["status"] == "REJECTED" and names["made_in_meta"]["language"] == "ml"
@@ -321,20 +321,20 @@ def test_dry_run_skips_meta_entirely(client, login, fake, monkeypatch):
     monkeypatch.setenv("WHATSAPP_TEMPLATES_DRY_RUN", "1")
     headers, _ = login("admin")  # no WhatsApp connection saved
     draft = make_draft(client, headers)
-    submitted = client.post(f"/whatsapp/templates/{draft['id']}/submit", headers=headers).json()
+    submitted = client.post(f"/api/v1/whatsapp/templates/{draft['id']}/submit", headers=headers).json()
     assert submitted["status"] == "PENDING" and submitted["meta_template_id"].startswith("dry-run-")
     assert fake.submitted == []
-    assert client.delete(f"/whatsapp/templates/{draft['id']}", headers=headers).status_code == 204
+    assert client.delete(f"/api/v1/whatsapp/templates/{draft['id']}", headers=headers).status_code == 204
     assert fake.deleted == []
 
 
 def test_permissions(client, login):
     sales, _ = login("anu")
-    assert client.get("/whatsapp/templates", headers=sales).status_code == 403
-    assert client.post("/whatsapp/templates", headers=sales, json=tpl()).status_code == 403
+    assert client.get("/api/v1/whatsapp/templates", headers=sales).status_code == 403
+    assert client.post("/api/v1/whatsapp/templates", headers=sales, json=tpl()).status_code == 403
     manager, _ = login("manager")
-    assert client.get("/whatsapp/templates", headers=manager).status_code == 200
-    assert client.get("/whatsapp/templates").status_code in (401, 403)
+    assert client.get("/api/v1/whatsapp/templates", headers=manager).status_code == 200
+    assert client.get("/api/v1/whatsapp/templates").status_code in (401, 403)
 
 
 # ── Meta webhook ───────────────────────────────────────────────────────────────
@@ -348,16 +348,16 @@ def test_webhook_approves_and_rejects_with_a_reason(client, login, fake):
     headers, _ = login("admin")
     connect(client, headers)
     draft = make_draft(client, headers)
-    client.post(f"/whatsapp/templates/{draft['id']}/submit", headers=headers)
+    client.post(f"/api/v1/whatsapp/templates/{draft['id']}/submit", headers=headers)
 
     with SessionLocal() as db:
         assert svc.apply_webhook_change(db, "message_template_status_update", status_event(event="REJECTED", reason="INVALID_FORMAT"))
-    row = client.get(f"/whatsapp/templates/{draft['id']}", headers=headers).json()
+    row = client.get(f"/api/v1/whatsapp/templates/{draft['id']}", headers=headers).json()
     assert row["status"] == "REJECTED" and row["rejection_reason"] == "INVALID_FORMAT" and row["can_edit"] is True
 
     with SessionLocal() as db:
         svc.apply_webhook_change(db, "message_template_status_update", status_event(event="APPROVED", reason="NONE"))
-    row = client.get(f"/whatsapp/templates/{draft['id']}", headers=headers).json()
+    row = client.get(f"/api/v1/whatsapp/templates/{draft['id']}", headers=headers).json()
     assert row["status"] == "APPROVED" and row["rejection_reason"] is None
 
 
@@ -365,13 +365,13 @@ def test_webhook_records_quality_and_ignores_unknown_events(client, login, fake)
     headers, _ = login("admin")
     connect(client, headers)
     draft = make_draft(client, headers)
-    client.post(f"/whatsapp/templates/{draft['id']}/submit", headers=headers)
+    client.post(f"/api/v1/whatsapp/templates/{draft['id']}/submit", headers=headers)
 
     with SessionLocal() as db:
         assert svc.apply_webhook_change(db, "message_template_quality_update", {"message_template_id": "555000111", "new_quality_score": "YELLOW"})
         assert svc.apply_webhook_change(db, "message_template_status_update", status_event(event="SOMETHING_NEW")) is False
         assert svc.apply_webhook_change(db, "message_template_components_update", status_event()) is False
-    assert client.get(f"/whatsapp/templates/{draft['id']}", headers=headers).json()["quality_score"] == "YELLOW"
+    assert client.get(f"/api/v1/whatsapp/templates/{draft['id']}", headers=headers).json()["quality_score"] == "YELLOW"
 
 
 def test_webhook_for_a_template_made_in_meta_creates_a_stub(client, login):

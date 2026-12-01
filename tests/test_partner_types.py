@@ -13,11 +13,11 @@ def _contact(client, headers, source_id, phone, profession, contact_type="partne
         "district": "Calicut", "address": "Shop 1", "lead_source_id": source_id,
         "partner_profile": {"profession_type": profession},
     }
-    return client.post("/contacts", json=body, headers=headers)
+    return client.post("/api/v1/contacts", json=body, headers=headers)
 
 
 def _category(client, headers):
-    response = client.get("/settings/enums/partner_type", headers=headers)
+    response = client.get("/api/v1/settings/enums/partner_type", headers=headers)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -31,17 +31,17 @@ def test_partner_types_are_seeded_with_other_locked(client, login):
 
 
 def test_partner_types_list_matches_settings_and_is_open_to_staff(client, login):
-    listed = client.get("/contacts/partner-types", headers=_staff(login))
+    listed = client.get("/api/v1/contacts/partner-types", headers=_staff(login))
     assert listed.status_code == 200, listed.text
     assert [row["value"] for row in listed.json()][:2] == ["plumber", "engineer"]
 
 
 def test_admin_adds_a_partner_type_and_a_partner_can_use_it(client, login, lead_source_id):
     admin = _admin(login)
-    created = client.post("/settings/enums/partner_type", headers=admin, json={"value": "surveyor", "label": "Surveyor"})
+    created = client.post("/api/v1/settings/enums/partner_type", headers=admin, json={"value": "surveyor", "label": "Surveyor"})
     assert created.status_code == 201, created.text
 
-    offered = client.get("/contacts/partner-types", headers=admin).json()
+    offered = client.get("/api/v1/contacts/partner-types", headers=admin).json()
     assert {"value": "surveyor", "label": "Surveyor"} in offered
 
     response = _contact(client, admin, lead_source_id("meta"), "9100000201", "surveyor")
@@ -50,9 +50,9 @@ def test_admin_adds_a_partner_type_and_a_partner_can_use_it(client, login, lead_
 
 
 def test_manager_can_add_but_sales_executive_cannot(client, login):
-    denied = client.post("/settings/enums/partner_type", headers=_staff(login), json={"value": "carpenter", "label": "Carpenter"})
+    denied = client.post("/api/v1/settings/enums/partner_type", headers=_staff(login), json={"value": "carpenter", "label": "Carpenter"})
     assert denied.status_code == 403, denied.text
-    allowed = client.post("/settings/enums/partner_type", headers=_manager(login), json={"value": "carpenter", "label": "Carpenter"})
+    allowed = client.post("/api/v1/settings/enums/partner_type", headers=_manager(login), json={"value": "carpenter", "label": "Carpenter"})
     assert allowed.status_code == 201, allowed.text
 
 
@@ -70,19 +70,19 @@ def test_unknown_profession_is_rejected_for_a_new_partner(client, login, lead_so
 
 def test_hidden_type_is_refused_for_new_partners_but_kept_on_existing_ones(client, login, lead_source_id):
     admin = _admin(login)
-    created = client.post("/settings/enums/partner_type", headers=admin, json={"value": "glazier", "label": "Glazier"}).json()
+    created = client.post("/api/v1/settings/enums/partner_type", headers=admin, json={"value": "glazier", "label": "Glazier"}).json()
     existing = _contact(client, admin, lead_source_id("meta"), "9100000204", "glazier")
     assert existing.status_code == 201, existing.text
     contact_id = existing.json()["id"]
 
-    hidden = client.patch(f"/settings/enums/partner_type/{created['id']}", headers=admin, json={"is_active": False})
+    hidden = client.patch(f"/api/v1/settings/enums/partner_type/{created['id']}", headers=admin, json={"is_active": False})
     assert hidden.status_code == 200, hidden.text
 
     refused = _contact(client, admin, lead_source_id("meta"), "9100000205", "glazier")
     assert refused.status_code == 422, refused.text
 
     # Editing the existing partner without changing the hidden type still works.
-    kept = client.put(f"/contacts/{contact_id}", headers=admin,
+    kept = client.put(f"/api/v1/contacts/{contact_id}", headers=admin,
                         json={"partner_profile": {"profession_type": "glazier", "work_area": "Feroke"}})
     assert kept.status_code == 200, kept.text
     assert kept.json()["partner_profile"]["profession_type"] == "glazier"
@@ -90,7 +90,7 @@ def test_hidden_type_is_refused_for_new_partners_but_kept_on_existing_ones(clien
 
 def _usage(client, headers):
     # The admin list carries usage counts; the dropdown endpoint does not.
-    rows = client.get("/settings/enums", headers=headers).json()["partner_type"]
+    rows = client.get("/api/v1/settings/enums", headers=headers).json()["partner_type"]
     return {row["value"]: row["usage_count"] for row in rows}
 
 
@@ -104,6 +104,6 @@ def test_usage_count_counts_partners_on_each_type(client, login, lead_source_id)
 def test_other_cannot_be_hidden(client, login):
     admin = _admin(login)
     other = next(row for row in _category(client, admin) if row["value"] == "other")
-    response = client.patch(f"/settings/enums/partner_type/{other['id']}", headers=admin, json={"is_active": False})
+    response = client.patch(f"/api/v1/settings/enums/partner_type/{other['id']}", headers=admin, json={"is_active": False})
     assert response.status_code >= 400, response.text
     assert next(row for row in _category(client, admin) if row["value"] == "other")["is_active"] is True

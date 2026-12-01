@@ -19,13 +19,13 @@ def _heads_see_all(app):
 
 def test_anyone_signed_in_reads_defaults(client, login):
     anu_h, _ = login("anu")
-    r = client.get("/settings/followups", headers=anu_h)
+    r = client.get("/api/v1/settings/followups", headers=anu_h)
     assert r.status_code == 200
     body = r.json()
     assert body["default_due_time"] == "09:00" and body["morning_time"] == "10:00"
     assert body["reminder_mode"] == "due_day_only" and body["allow_staff_reschedule"] is True
     assert body["status_colors"] == {"todo": "gray", "inprogress": "blue", "completed": "teal"}
-    assert client.get("/settings/followups").status_code == 401
+    assert client.get("/api/v1/settings/followups").status_code == 401
 
 
 def test_staff_cannot_save_manager_can_and_it_is_audited(client, login):
@@ -33,13 +33,13 @@ def test_staff_cannot_save_manager_can_and_it_is_audited(client, login):
     manager_h, manager = login("manager")
     change = {"default_due_time": "10:00", "evening_time": "18:00", "due_today_reminder_hour": 9,
               "reminder_mode": "daily_until_done", "reminder_max_days": 7}
-    assert client.patch("/settings/followups", headers=anu_h, json=change).status_code == 403
-    r = client.patch("/settings/followups", headers=manager_h, json=change)
+    assert client.patch("/api/v1/settings/followups", headers=anu_h, json=change).status_code == 403
+    r = client.patch("/api/v1/settings/followups", headers=manager_h, json=change)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["default_due_time"] == "10:00" and body["evening_time"] == "18:00"
     assert body["reminder_mode"] == "daily_until_done" and body["stored"] is True and body["updated_by"] == manager["id"]
-    assert client.get("/settings/followups", headers=anu_h).json()["evening_time"] == "18:00"
+    assert client.get("/api/v1/settings/followups", headers=anu_h).json()["evening_time"] == "18:00"
     with SessionLocal() as db:
         log = db.scalar(select(RecordLog).where(RecordLog.action == "followup_settings_updated"))
     assert log is not None and log.actor_id == manager["id"]
@@ -48,8 +48,8 @@ def test_staff_cannot_save_manager_can_and_it_is_audited(client, login):
 
 def test_unchanged_save_writes_no_audit_row(client, login):
     admin_h, _ = login("admin")
-    client.patch("/settings/followups", headers=admin_h, json={"retry_followup_days": 4})
-    client.patch("/settings/followups", headers=admin_h, json={"retry_followup_days": 4})
+    client.patch("/api/v1/settings/followups", headers=admin_h, json={"retry_followup_days": 4})
+    client.patch("/api/v1/settings/followups", headers=admin_h, json={"retry_followup_days": 4})
     with SessionLocal() as db:
         assert len(db.scalars(select(RecordLog).where(RecordLog.action == "followup_settings_updated")).all()) == 1
 
@@ -66,12 +66,12 @@ def test_unchanged_save_writes_no_audit_row(client, login):
 ])
 def test_invalid_values_are_rejected(client, login, body):
     admin_h, _ = login("admin")
-    r = client.patch("/settings/followups", headers=admin_h, json=body)
+    r = client.patch("/api/v1/settings/followups", headers=admin_h, json=body)
     assert r.status_code == 422, r.text
     assert isinstance(r.json()["detail"], str)
 
 
 def test_status_colours_merge(client, login):
     admin_h, _ = login("admin")
-    r = client.patch("/settings/followups", headers=admin_h, json={"status_colors": {"inprogress": "purple"}})
+    r = client.patch("/api/v1/settings/followups", headers=admin_h, json={"status_colors": {"inprogress": "purple"}})
     assert r.json()["status_colors"] == {"todo": "gray", "inprogress": "purple", "completed": "teal"}

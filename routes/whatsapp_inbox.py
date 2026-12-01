@@ -20,13 +20,14 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import OperationalError
 
+from auth import get_current_user
 from database import get_session_for_schema
 from models.employee import Employee
 from models.lead import Lead
 from models.whatsapp_message import WhatsAppMessage
 import services.lead_service as lead_svc
-from services.lead_access import ensure_can_work_lead, ensure_is_head, is_head
-from services.permissions import require_permission
+from services.lead_access import ensure_can_manage_others, ensure_can_work_lead, is_head
+
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +62,7 @@ def list_conversations(
     page: int = Query(1, ge=1),
     page_size: int = Query(30, ge=1, le=100),
     search: str | None = Query(None, max_length=100),
-    current_user: Employee = Depends(require_permission("leads", "r")),
+    current_user: Employee = Depends(get_current_user),
 ):
     try:
         with get_session_for_schema(current_user._tenant_schema) as db:
@@ -126,7 +127,7 @@ def list_conversations(
 
 
 @router.get("/unread-count", summary="Conversations with unread messages")
-def unread_count(current_user: Employee = Depends(require_permission("leads", "r"))):
+def unread_count(current_user: Employee = Depends(get_current_user)):
     try:
         with get_session_for_schema(current_user._tenant_schema) as db:
             count = db.scalar(
@@ -144,7 +145,7 @@ def unread_count(current_user: Employee = Depends(require_permission("leads", "r
 
 
 @router.post("/conversations/{lead_id}/mark-read", summary="Mark a conversation as read")
-def mark_read(lead_id: int, current_user: Employee = Depends(require_permission("leads", "r"))):
+def mark_read(lead_id: int, current_user: Employee = Depends(get_current_user)):
     try:
         with get_session_for_schema(current_user._tenant_schema) as db:
             lead = lead_svc.get_lead(db, lead_id)
@@ -169,9 +170,9 @@ def mark_read(lead_id: int, current_user: Employee = Depends(require_permission(
 def assign_conversation(
     lead_id: int,
     body: AssignBody,
-    current_user: Employee = Depends(require_permission("leads", "r")),
+    current_user: Employee = Depends(get_current_user),
 ):
-    ensure_is_head(current_user, "assign conversations")
+    ensure_can_manage_others(current_user, "assign conversations")
     try:
         with get_session_for_schema(current_user._tenant_schema) as db:
             lead = lead_svc.get_lead(db, lead_id)

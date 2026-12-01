@@ -47,16 +47,16 @@ def reset(client, monkeypatch):
             self.clock["now"] += datetime.timedelta(**delta)
 
         def request(self, key="anu", email=None):
-            return client.post("/auth/password-reset/request", json={"email": email or email_of(key)})
+            return client.post("/api/v1/auth/password-reset/request", json={"email": email or email_of(key)})
 
         def verify(self, code, key="anu", email=None):
-            return client.post("/auth/password-reset/verify", json={"email": email or email_of(key), "code": code})
+            return client.post("/api/v1/auth/password-reset/verify", json={"email": email or email_of(key), "code": code})
 
         def reset_password(self, token, new_password):
-            return client.post("/auth/password-reset/reset", json={"reset_token": token, "new_password": new_password})
+            return client.post("/api/v1/auth/password-reset/reset", json={"reset_token": token, "new_password": new_password})
 
         def login(self, password, key="anu"):
-            return client.post("/auth/login", json={"email": email_of(key), "password": password}, headers=MOBILE_APP)
+            return client.post("/api/v1/auth/login", json={"email": email_of(key), "password": password}, headers=MOBILE_APP)
 
         def last_code(self):
             return self.sent[-1]["code"]

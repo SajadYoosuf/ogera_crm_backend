@@ -23,12 +23,12 @@ from schemas.whatsapp_template import (
     WhatsAppTemplateResponse,
 )
 from services import whatsapp_template_service as svc
-from services.permissions import require_permission
+from services.lead_access import require_head
 
 router = APIRouter(prefix="/whatsapp/templates", tags=["whatsapp-templates"])
 
-view_templates = require_permission("integrations", "r")
-manage_templates = require_permission("integrations", "u")
+view_templates = require_head
+manage_templates = require_head
 
 
 @router.get("", response_model=WhatsAppTemplateList, summary="List WhatsApp templates")

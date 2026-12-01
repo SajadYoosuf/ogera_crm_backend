@@ -10,7 +10,7 @@ PHONES = [f"91000030{n:02d}" for n in range(12)]
 def _commit(client, headers, lead_source_id, **form):
     content = "Name,Phone\n" + "".join(f"Import {phone},{phone}\n" for phone in PHONES)
     return client.post(
-        "/contacts/import/commit",
+        "/api/v1/contacts/import/commit",
         headers=headers,
         files={"file": ("contacts.csv", content.encode(), "text/csv")},
         data={"mapping": '{"0":"name","1":"phone"}', "default_source_id": str(lead_source_id("meta")), **form},
@@ -43,7 +43,7 @@ def test_automatic_assignment_uses_only_active_sales_staff(client, login, lead_s
     assert response.json()["created"] == len(PHONES)
     assert _assignees() == {active}
     # Imported contacts start in the New Lead column of the pipeline board.
-    rows = client.get("/contacts?limit=100", headers=headers).json()["items"]
+    rows = client.get("/api/v1/contacts?limit=100", headers=headers).json()["items"]
     assert {row["lead_stage"]["stage_slug"] for row in rows} == {"new_lead"}
 
 

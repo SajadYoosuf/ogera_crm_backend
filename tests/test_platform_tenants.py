@@ -7,8 +7,8 @@ from models import EmployeeLookup, PlatformAdmin, Tenant, TenantProfile
 from seed_data import MOBILE_APP, PASSWORD, email_of
 from services.tenant_provisioning import schema_name_for
 
-URL = "/platform/tenants"
-LOGIN = "/platform/auth/login"
+URL = "/api/v1/platform/tenants"
+LOGIN = "/api/v1/platform/auth/login"
 OWNER_EMAIL = "ogera.owner@example.com"
 OWNER_PASSWORD = "Ogera-owner-2026"
 
@@ -91,14 +91,14 @@ def test_create_without_token_is_401(client, platform_admin):
 
 def test_company_employee_token_cannot_create_companies(client):
     # A company admin signs in normally and gets an employee token. It must not open platform routes.
-    login = client.post("/auth/login", json={"email": email_of("admin"), "password": PASSWORD}, headers=MOBILE_APP)
+    login = client.post("/api/v1/auth/login", json={"email": email_of("admin"), "password": PASSWORD}, headers=MOBILE_APP)
     assert login.status_code == 200, login.text
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     assert client.post(URL, json=_body(), headers=headers).status_code == 401
 
 
 def test_platform_token_cannot_use_company_routes(client, platform_headers):
-    response = client.get("/employees", headers=platform_headers)
+    response = client.get("/api/v1/employees", headers=platform_headers)
     assert response.status_code == 401
 
 
@@ -117,7 +117,7 @@ def test_creates_company_and_owner_who_can_log_in(client, platform_headers):
         assert db.get(TenantProfile, tenant.id).category == "Water tanks & plumbing"
         assert db.get(EmployeeLookup, "owner@acme.example").tenant_id == tenant.id
 
-    login = client.post("/auth/login", json={"email": "owner@acme.example", "password": "Acme2026"})
+    login = client.post("/api/v1/auth/login", json={"email": "owner@acme.example", "password": "Acme2026"})
     assert login.status_code == 200, login.text
     assert login.json()["employee"]["role_slug"] == "admin"
 

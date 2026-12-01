@@ -22,7 +22,7 @@ def _upload(client, headers, path, content, filename="import.csv", **form):
 
 def test_template_download_has_correct_headers(client, login):
     headers, _ = login("admin")
-    r = client.get("/contacts/import/template", headers=headers)
+    r = client.get("/api/v1/contacts/import/template", headers=headers)
     assert r.status_code == 200
     assert "text/csv" in r.headers["content-type"]
     lines = r.content.decode("utf-8-sig").splitlines()
@@ -39,7 +39,7 @@ def test_analyze_consumer_all_fields_recognized(client, login, lead_source_id):
         ["Name", "Phone", "District", "Address", "Type", "Lead source", "House stage"],
         ["Asha Nair", "9876543210", "Calicut", "MG Road", "consumer", "Meta", "ready"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content, default_source_id=src)
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content, default_source_id=src)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["summary"]["ready"] == 1
@@ -52,7 +52,7 @@ def test_analyze_partner_row_recognized(client, login, lead_source_id):
         ["Name", "Phone", "District", "Type", "Profession"],
         ["Raju Plumber", "9100001001", "Calicut", "partner", "plumber"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     assert r.status_code == 200
     assert r.json()["summary"]["ready"] == 1
@@ -65,7 +65,7 @@ def test_analyze_nameless_row_is_ready(client, login, lead_source_id):
         ["Phone", "District"],
         ["9100001003", "Calicut"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     assert r.status_code == 200
     rows = r.json()["rows"]
@@ -81,7 +81,7 @@ def test_analyze_missing_phone_is_error(client, login, lead_source_id):
         ["Name", "Phone"],
         ["No Phone", ""],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     rows = r.json()["rows"]
     assert any(row["status"] == "error" and "Phone" in " ".join(row["issues"]) for row in rows)
@@ -93,7 +93,7 @@ def test_analyze_invalid_phone_is_error(client, login, lead_source_id):
         ["Name", "Phone"],
         ["Bad Phone", "abcd-xyz"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     rows = r.json()["rows"]
     assert any(row["status"] == "error" for row in rows)
@@ -106,7 +106,7 @@ def test_analyze_duplicate_phone_within_file_is_error(client, login, lead_source
         ["Alice", "9100001020"],
         ["Alice Again", "9100001020"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     summary = r.json()["summary"]
     assert summary["error"] >= 1
@@ -115,7 +115,7 @@ def test_analyze_duplicate_phone_within_file_is_error(client, login, lead_source
 def test_analyze_phone_already_in_crm_is_duplicate(client, login, lead_source_id):
     headers, _ = login("admin")
     # create a contact first
-    client.post("/contacts", json={
+    client.post("/api/v1/contacts", json={
         "contact_type": "consumer", "phone": "9100001030",
         "lead_source_id": lead_source_id("meta"),
     }, headers=headers)
@@ -123,7 +123,7 @@ def test_analyze_phone_already_in_crm_is_duplicate(client, login, lead_source_id
         ["Name", "Phone"],
         ["Same Person", "9100001030"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     assert r.json()["summary"]["duplicate"] == 1
 
@@ -136,7 +136,7 @@ def test_analyze_unknown_type_warns_and_uses_default(client, login, lead_source_
         ["Name", "Phone", "Type"],
         ["Mystery", "9100001040", "prospect"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"), default_type="consumer")
     rows = r.json()["rows"]
     assert any(row["status"] == "warning" and "type" in " ".join(row["issues"]).lower() for row in rows)
@@ -148,7 +148,7 @@ def test_analyze_unknown_lead_source_warns(client, login, lead_source_id):
         ["Name", "Phone", "Lead source"],
         ["Known Name", "9100001041", "TikTok"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     rows = r.json()["rows"]
     assert any(row["status"] == "warning" and "source" in " ".join(row["issues"]).lower() for row in rows)
@@ -160,7 +160,7 @@ def test_analyze_invalid_house_stage_warns(client, login, lead_source_id):
         ["Name", "Phone", "House stage"],
         ["Stage Test", "9100001042", "Under Renovation Done"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     rows = r.json()["rows"]
     assert any(row["status"] == "warning" and "stage" in " ".join(row["issues"]).lower() for row in rows)
@@ -173,7 +173,7 @@ def test_analyze_missing_district_does_not_warn(client, login, lead_source_id):
         ["Name", "Phone"],
         ["No District", "9100001043"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     rows = r.json()["rows"]
     assert not any("district" in " ".join(row["issues"]).lower() for row in rows)
@@ -185,7 +185,7 @@ def test_analyze_invalid_alt_phone_warns(client, login, lead_source_id):
         ["Name", "Phone", "Alternate phone"],
         ["Alt Test", "9100001044", "bad-alt"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     rows = r.json()["rows"]
     assert any("alternate" in " ".join(row["issues"]).lower() for row in rows)
@@ -197,7 +197,7 @@ def test_analyze_missing_partner_profession_warns_uses_other(client, login, lead
         ["Name", "Phone", "Type"],
         ["No Profession", "9100001045", "partner"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     rows = r.json()["rows"]
     assert any("profession" in " ".join(row["issues"]).lower() for row in rows)
@@ -211,7 +211,7 @@ def test_analyze_detects_mobile_as_phone_header(client, login, lead_source_id):
         ["Customer", "Mobile", "City"],
         ["Raju", "9100001050", "Kozhikode"],
     ])
-    r = _upload(client, headers, "/contacts/import/analyze", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze", content,
                 default_source_id=lead_source_id("meta"))
     assert r.json()["summary"]["error"] == 0
 
@@ -220,7 +220,7 @@ def test_analyze_detects_mobile_as_phone_header(client, login, lead_source_id):
 
 def test_analyze_rejects_wrong_file_type(client, login, lead_source_id):
     headers, _ = login("admin")
-    r = _upload(client, headers, "/contacts/import/analyze",
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze",
                 b"<html>not a csv</html>", filename="import.html",
                 default_source_id=lead_source_id("meta"))
     assert r.status_code == 400
@@ -228,7 +228,7 @@ def test_analyze_rejects_wrong_file_type(client, login, lead_source_id):
 
 def test_analyze_rejects_empty_file(client, login, lead_source_id):
     headers, _ = login("admin")
-    r = _upload(client, headers, "/contacts/import/analyze",
+    r = _upload(client, headers, "/api/v1/contacts/import/analyze",
                 b"", default_source_id=lead_source_id("meta"))
     assert r.status_code == 400
 
@@ -244,15 +244,15 @@ def test_commit_creates_ready_and_warning_rows_skips_errors(client, login, lead_
         ["No District", "9100002002", ""],               # warning (missing district)
         ["Bad Phone Row", "not-a-phone", ""],            # error (invalid phone)
     ])
-    before = client.get("/contacts", headers=headers).json()["total"]
-    r = _upload(client, headers, "/contacts/import/commit", content,
+    before = client.get("/api/v1/contacts", headers=headers).json()["total"]
+    r = _upload(client, headers, "/api/v1/contacts/import/commit", content,
                 mapping='{"0":"name","1":"phone","2":"district"}',
                 default_source_id=str(src))
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["created"] == 2
     assert body["skipped"] >= 1
-    after = client.get("/contacts", headers=headers).json()["total"]
+    after = client.get("/api/v1/contacts", headers=headers).json()["total"]
     assert after == before + 2
 
 
@@ -263,20 +263,20 @@ def test_commit_each_imported_contact_has_new_lead_stage(client, login, lead_sou
         ["Name", "Phone"],
         ["Stage Check", "9100002010"],
     ])
-    _upload(client, headers, "/contacts/import/commit", content,
+    _upload(client, headers, "/api/v1/contacts/import/commit", content,
             mapping='{"0":"name","1":"phone"}',
             default_source_id=str(src))
-    contacts = client.get("/contacts", params={"search": "9100002010"}, headers=headers).json()["items"]
+    contacts = client.get("/api/v1/contacts", params={"search": "9100002010"}, headers=headers).json()["items"]
     assert len(contacts) == 1
     contact_id = contacts[0]["id"]
-    stages = client.get(f"/contacts/{contact_id}/stages", headers=headers).json()
+    stages = client.get(f"/api/v1/contacts/{contact_id}/stages", headers=headers).json()
     assert stages[0]["stage_slug"] == "new_lead"
 
 
 def test_commit_duplicate_skip_does_not_overwrite(client, login, lead_source_id):
     headers, _ = login("admin")
     src = lead_source_id("meta")
-    existing = client.post("/contacts", json={
+    existing = client.post("/api/v1/contacts", json={
         "contact_type": "consumer", "name": "Original",
         "phone": "9100002020", "lead_source_id": src,
     }, headers=headers).json()
@@ -285,17 +285,17 @@ def test_commit_duplicate_skip_does_not_overwrite(client, login, lead_source_id)
         ["Name", "Phone"],
         ["Overwrite Attempt", "9100002020"],
     ])
-    r = _upload(client, headers, "/contacts/import/commit", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/commit", content,
                 mapping='{"0":"name","1":"phone"}',
                 default_source_id=str(src), duplicates="skip")
     assert r.json()["skipped"] == 1
-    assert client.get(f"/contacts/{existing['id']}", headers=headers).json()["name"] == "Original"
+    assert client.get(f"/api/v1/contacts/{existing['id']}", headers=headers).json()["name"] == "Original"
 
 
 def test_commit_update_blank_fills_missing_district(client, login, lead_source_id):
     headers, _ = login("admin")
     src = lead_source_id("meta")
-    existing = client.post("/contacts", json={
+    existing = client.post("/api/v1/contacts", json={
         "contact_type": "consumer", "phone": "9100002030", "lead_source_id": src,
     }, headers=headers).json()
     assert existing["district"] is None
@@ -304,18 +304,18 @@ def test_commit_update_blank_fills_missing_district(client, login, lead_source_i
         ["Name", "Phone", "District"],
         ["", "9100002030", "Kozhikode"],   # name blank is fine (optional); phone matches existing
     ])
-    r = _upload(client, headers, "/contacts/import/commit", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/commit", content,
                 mapping='{"0":"name","1":"phone","2":"district"}',
                 default_source_id=str(src), duplicates="update_blank")
     assert r.json()["updated"] == 1
-    updated = client.get(f"/contacts/{existing['id']}", headers=headers).json()
+    updated = client.get(f"/api/v1/contacts/{existing['id']}", headers=headers).json()
     assert updated["district"] == "Kozhikode"
 
 
 def test_commit_update_blank_does_not_overwrite_existing_value(client, login, lead_source_id):
     headers, _ = login("admin")
     src = lead_source_id("meta")
-    existing = client.post("/contacts", json={
+    existing = client.post("/api/v1/contacts", json={
         "contact_type": "consumer", "phone": "9100002031",
         "district": "Calicut", "lead_source_id": src,
     }, headers=headers).json()
@@ -324,10 +324,10 @@ def test_commit_update_blank_does_not_overwrite_existing_value(client, login, le
         ["Name", "Phone", "District"],
         ["", "9100002031", "Thrissur"],
     ])
-    _upload(client, headers, "/contacts/import/commit", content,
+    _upload(client, headers, "/api/v1/contacts/import/commit", content,
             mapping='{"0":"name","1":"phone","2":"district"}',
             default_source_id=str(src), duplicates="update_blank")
-    assert client.get(f"/contacts/{existing['id']}", headers=headers).json()["district"] == "Calicut"
+    assert client.get(f"/api/v1/contacts/{existing['id']}", headers=headers).json()["district"] == "Calicut"
 
 
 def test_commit_creates_correct_profiles_per_type(client, login, lead_source_id):
@@ -338,13 +338,13 @@ def test_commit_creates_correct_profiles_per_type(client, login, lead_source_id)
         ["Consumer A", "9100002040", "consumer", "ready", ""],
         ["Partner B", "9100002041", "partner", "", "plumber"],
     ])
-    r = _upload(client, headers, "/contacts/import/commit", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/commit", content,
                 mapping='{"0":"name","1":"phone","2":"contact_type","3":"house_stage","4":"profession_type"}',
                 default_source_id=str(src))
     assert r.json()["created"] == 2
 
     items = {c["name"]: c for c in
-             client.get("/contacts", headers=headers).json()["items"]
+             client.get("/api/v1/contacts", headers=headers).json()["items"]
              if c["name"] in ("Consumer A", "Partner B")}
     assert items["Consumer A"]["house_stage"] == "ready"
     assert items["Partner B"]["profession_type"] == "plumber"
@@ -353,7 +353,7 @@ def test_commit_creates_correct_profiles_per_type(client, login, lead_source_id)
 def test_commit_requires_name_and_phone_columns_mapped(client, login, lead_source_id):
     headers, _ = login("admin")
     content = _csv([["Name", "Phone"], ["Test", "9100002050"]])
-    r = _upload(client, headers, "/contacts/import/commit", content,
+    r = _upload(client, headers, "/api/v1/contacts/import/commit", content,
                 mapping='{"0":"name"}',  # phone not mapped
                 default_source_id=str(lead_source_id("meta")))
     assert r.status_code == 400

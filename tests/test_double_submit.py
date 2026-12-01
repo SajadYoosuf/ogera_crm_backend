@@ -17,7 +17,7 @@ import pytest
 
 
 def _contact(client, headers, lead_source_id, phone):
-    return client.post("/contacts", headers=headers, json={
+    return client.post("/api/v1/contacts", headers=headers, json={
         "contact_type": "consumer", "name": "DupTest", "phone": phone, "district": "Calicut",
         "address": "H1", "lead_source_id": lead_source_id("meta"), "consumer_profile": {"house_stage": "ready"},
     }).json()
@@ -31,8 +31,8 @@ def test_posting_the_same_followup_twice_creates_only_one_record(client, login, 
     due = (datetime.datetime.now() + datetime.timedelta(hours=2)).isoformat()
     payload = {"channel": "call", "due_at": due, "assigned_to": me["id"], "notes": "dup-check"}
 
-    first = client.post(f"/contacts/{contact['id']}/followups", headers=headers, json=payload)
-    second = client.post(f"/contacts/{contact['id']}/followups", headers=headers, json=payload)
+    first = client.post(f"/api/v1/contacts/{contact['id']}/followups", headers=headers, json=payload)
+    second = client.post(f"/api/v1/contacts/{contact['id']}/followups", headers=headers, json=payload)
     assert first.status_code == 201
 
     # Desired behaviour: the identical immediate resubmission is a no-op (or 409), not a new row.
@@ -47,7 +47,7 @@ def test_posting_the_same_standalone_task_twice_creates_only_one_record(client, 
     due = (datetime.datetime.now() + datetime.timedelta(hours=2)).isoformat()
     payload = {"channel": "call", "due_at": due, "assigned_to": me["id"], "notes": "dup-check-task"}
 
-    first = client.post("/tasks", headers=headers, json=payload)
-    second = client.post("/tasks", headers=headers, json=payload)
+    first = client.post("/api/v1/tasks", headers=headers, json=payload)
+    second = client.post("/api/v1/tasks", headers=headers, json=payload)
     assert first.status_code == 201
     assert second.json()["id"] == first.json()["id"]

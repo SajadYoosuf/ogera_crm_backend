@@ -8,7 +8,7 @@ def test_register_and_unregister_fcm_device(client, login):
     token = "test-token-for-anu"
 
     registered = client.post(
-        "/employees/me/fcm-token",
+        "/api/v1/employees/me/fcm-token",
         headers=headers,
         json={"token": token, "platform": "android", "device_id": "phone-1"},
     )
@@ -20,7 +20,7 @@ def test_register_and_unregister_fcm_device(client, login):
         assert device.platform == "android"
 
     removed = client.request(
-        "DELETE", "/employees/me/fcm-token", headers=headers, json={"token": token}
+        "DELETE", "/api/v1/employees/me/fcm-token", headers=headers, json={"token": token}
     )
     assert removed.status_code == 200, removed.text
     with SessionLocal() as db:
@@ -30,7 +30,7 @@ def test_register_and_unregister_fcm_device(client, login):
 def test_notification_sends_to_all_registered_devices(client, login, monkeypatch):
     headers, employee = login("anu")
     for token in ("web-token", "phone-token"):
-        response = client.post("/employees/me/fcm-token", headers=headers, json={"token": token})
+        response = client.post("/api/v1/employees/me/fcm-token", headers=headers, json={"token": token})
         assert response.status_code == 200
 
     sent = []

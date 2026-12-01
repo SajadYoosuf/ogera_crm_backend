@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
 from auth import get_current_user, require_roles
+
 from database import get_session_for_schema
 from models.employee import Employee
 from models.lead import Lead

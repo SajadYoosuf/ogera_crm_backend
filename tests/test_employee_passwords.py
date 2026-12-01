@@ -26,7 +26,7 @@ def notices(monkeypatch):
 def test_create_rejects_passwords_outside_6_to_15_characters(client, login, password):
     admin_headers, _ = login("admin")
 
-    response = client.post("/employees", json={**NEW_EMPLOYEE, "password": password}, headers=admin_headers)
+    response = client.post("/api/v1/employees", json={**NEW_EMPLOYEE, "password": password}, headers=admin_headers)
 
     assert response.status_code == 422
 
@@ -34,7 +34,7 @@ def test_create_rejects_passwords_outside_6_to_15_characters(client, login, pass
 def test_create_accepts_a_15_character_password(client, login, notices):
     admin_headers, _ = login("admin")
 
-    response = client.post("/employees", json={**NEW_EMPLOYEE, "password": "abcdef123456789"}, headers=admin_headers)
+    response = client.post("/api/v1/employees", json={**NEW_EMPLOYEE, "password": "abcdef123456789"}, headers=admin_headers)
 
     assert response.status_code == 201, response.text
 
@@ -42,7 +42,7 @@ def test_create_accepts_a_15_character_password(client, login, notices):
 def test_create_accepts_a_6_character_password(client, login, notices):
     admin_headers, _ = login("admin")
 
-    response = client.post("/employees", json={**NEW_EMPLOYEE, "password": "abc123"}, headers=admin_headers)
+    response = client.post("/api/v1/employees", json={**NEW_EMPLOYEE, "password": "abc123"}, headers=admin_headers)
 
     assert response.status_code == 201, response.text
 
@@ -51,7 +51,7 @@ def test_admin_changing_a_password_emails_that_employee(client, login, notices):
     admin_headers, _ = login("admin")
     _, raj = login("raj")
 
-    response = client.put(f"/employees/{raj['id']}", json={"password": "NewPass123"}, headers=admin_headers)
+    response = client.put(f"/api/v1/employees/{raj['id']}", json={"password": "NewPass123"}, headers=admin_headers)
 
     assert response.status_code == 200, response.text
     assert notices == [{"name": "Raj Sales", "email": "raj@example.com"}]
@@ -61,7 +61,7 @@ def test_editing_other_fields_does_not_send_a_password_email(client, login, noti
     admin_headers, _ = login("admin")
     _, raj = login("raj")
 
-    response = client.put(f"/employees/{raj['id']}", json={"name": "Raj F"}, headers=admin_headers)
+    response = client.put(f"/api/v1/employees/{raj['id']}", json={"name": "Raj F"}, headers=admin_headers)
 
     assert response.status_code == 200, response.text
     assert notices == []
@@ -71,7 +71,7 @@ def test_password_update_rejects_a_password_over_15_characters(client, login, no
     admin_headers, _ = login("admin")
     _, raj = login("raj")
 
-    response = client.put(f"/employees/{raj['id']}", json={"password": "a1" * 8}, headers=admin_headers)
+    response = client.put(f"/api/v1/employees/{raj['id']}", json={"password": "a1" * 8}, headers=admin_headers)
 
     assert response.status_code == 422
     assert notices == []

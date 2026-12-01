@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from auth import get_current_user, get_tenant_db
+from services.lead_access import is_head
 from models.employee import Employee
 from services import followup_settings as fs
 from services import lead_access
@@ -88,7 +89,8 @@ def update_followup_settings(
     db: Session = Depends(get_tenant_db),
     current_user: Employee = Depends(get_current_user),
 ):
-    lead_access.ensure_is_head(current_user, "change follow-up settings")
+    if not is_head(current_user):
+        raise HTTPException(status_code=403, detail="Your role is not allowed to change follow-up settings")
     changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
     if not changes:
         raise HTTPException(status_code=422, detail="Nothing to change")

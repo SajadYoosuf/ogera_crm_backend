@@ -35,7 +35,7 @@ def _create(client, headers, **overrides):
     body = {"name": "New Staff", "email": "newstaff@example.com",
             "password": PASSWORD, "role": "sales_executive"}
     body.update(overrides)
-    return client.post("/employees", json=body, headers=headers)
+    return client.post("/api/v1/employees", json=body, headers=headers)
 
 
 # ===========================================================================
@@ -46,7 +46,7 @@ class TestListVisibility:
     def test_admin_viewer_does_not_see_admin_role_employees(self, client, login):
         """Admin-role accounts are excluded from the list for every viewer, including other admins."""
         admin_headers, admin_me = login("admin")
-        resp = client.get("/employees", headers=admin_headers)
+        resp = client.get("/api/v1/employees", headers=admin_headers)
         assert resp.status_code == 200
         roles = {emp["role"] for emp in resp.json()["items"]}
         assert "admin" not in roles
@@ -54,14 +54,14 @@ class TestListVisibility:
     def test_admin_viewer_sees_manager_role_employees(self, client, login):
         """Admins can see manager-role employees; only managers are hidden from other managers."""
         admin_headers, _ = login("admin")
-        resp = client.get("/employees", headers=admin_headers)
+        resp = client.get("/api/v1/employees", headers=admin_headers)
         assert resp.status_code == 200
         roles = {emp["role"] for emp in resp.json()["items"]}
         assert "manager" in roles
 
     def test_manager_viewer_does_not_see_admin_role_employees(self, client, login):
         manager_headers, _ = login("manager")
-        resp = client.get("/employees", headers={**manager_headers, **MOBILE_APP})
+        resp = client.get("/api/v1/employees", headers={**manager_headers, **MOBILE_APP})
         assert resp.status_code == 200
         roles = {emp["role"] for emp in resp.json()["items"]}
         assert "admin" not in roles
@@ -69,14 +69,14 @@ class TestListVisibility:
     def test_manager_viewer_does_not_see_manager_role_employees(self, client, login):
         """A manager cannot see their own peer managers in the list."""
         manager_headers, _ = login("manager")
-        resp = client.get("/employees", headers={**manager_headers, **MOBILE_APP})
+        resp = client.get("/api/v1/employees", headers={**manager_headers, **MOBILE_APP})
         assert resp.status_code == 200
         roles = {emp["role"] for emp in resp.json()["items"]}
         assert "manager" not in roles
 
     def test_sales_executive_viewer_does_not_see_admin_role_employees(self, client, login):
         anu_headers, _ = login("anu")
-        resp = client.get("/employees", headers={**anu_headers, **MOBILE_APP})
+        resp = client.get("/api/v1/employees", headers={**anu_headers, **MOBILE_APP})
         assert resp.status_code == 200
         roles = {emp["role"] for emp in resp.json()["items"]}
         assert "admin" not in roles
@@ -84,7 +84,7 @@ class TestListVisibility:
     def test_sales_executive_viewer_sees_manager_role_employees(self, client, login):
         """Non-manager roles follow admin visibility — they can still see managers."""
         anu_headers, _ = login("anu")
-        resp = client.get("/employees", headers={**anu_headers, **MOBILE_APP})
+        resp = client.get("/api/v1/employees", headers={**anu_headers, **MOBILE_APP})
         assert resp.status_code == 200
         roles = {emp["role"] for emp in resp.json()["items"]}
         assert "manager" in roles
@@ -94,8 +94,8 @@ class TestListVisibility:
         admin_headers, _ = login("admin")
         manager_headers, _ = login("manager")
 
-        admin_resp = client.get("/employees", headers=admin_headers).json()
-        manager_resp = client.get("/employees", headers={**manager_headers, **MOBILE_APP}).json()
+        admin_resp = client.get("/api/v1/employees", headers=admin_headers).json()
+        manager_resp = client.get("/api/v1/employees", headers={**manager_headers, **MOBILE_APP}).json()
 
         # Manager sees fewer employees (admins + managers are hidden).
         assert manager_resp["total"] < admin_resp["total"]
@@ -109,19 +109,19 @@ class TestGetByIdVisibility:
     def test_admin_can_fetch_manager_by_id(self, client, login):
         admin_headers, _ = login("admin")
         _, manager_me = login("manager")
-        resp = client.get(f"/employees/{manager_me['id']}", headers=admin_headers)
+        resp = client.get(f"/api/v1/employees/{manager_me['id']}", headers=admin_headers)
         assert resp.status_code == 200
 
     def test_admin_cannot_fetch_admin_by_id(self, client, login):
         """Admin-role accounts answer 404 for all viewers, including admins."""
         admin_headers, admin_me = login("admin")
-        resp = client.get(f"/employees/{admin_me['id']}", headers=admin_headers)
+        resp = client.get(f"/api/v1/employees/{admin_me['id']}", headers=admin_headers)
         assert resp.status_code == 404
 
     def test_manager_cannot_fetch_admin_by_id(self, client, login):
         manager_headers, _ = login("manager")
         _, admin_me = login("admin")
-        resp = client.get(f"/employees/{admin_me['id']}", headers={**manager_headers, **MOBILE_APP})
+        resp = client.get(f"/api/v1/employees/{admin_me['id']}", headers={**manager_headers, **MOBILE_APP})
         assert resp.status_code == 404
 
     def test_manager_cannot_fetch_manager_by_id(self, client, login):
@@ -138,20 +138,20 @@ class TestGetByIdVisibility:
         # Here we test it without no_mail, so we may get a mailer error — use a sales_executive
         # and then promote via PUT from the admin instead.
         # Simpler: just use the seeded manager (id from login("manager")) as the target.
-        resp = client.get(f"/employees/{manager_me['id']}", headers={**manager_headers, **MOBILE_APP})
+        resp = client.get(f"/api/v1/employees/{manager_me['id']}", headers={**manager_headers, **MOBILE_APP})
         assert resp.status_code == 404
 
     def test_manager_can_fetch_sales_executive_by_id(self, client, login):
         manager_headers, _ = login("manager")
         _, anu = login("anu")
-        resp = client.get(f"/employees/{anu['id']}", headers={**manager_headers, **MOBILE_APP})
+        resp = client.get(f"/api/v1/employees/{anu['id']}", headers={**manager_headers, **MOBILE_APP})
         assert resp.status_code == 200
         assert resp.json()["id"] == anu["id"]
 
     def test_sales_executive_cannot_fetch_admin_by_id(self, client, login):
         anu_headers, _ = login("anu")
         _, admin_me = login("admin")
-        resp = client.get(f"/employees/{admin_me['id']}", headers={**anu_headers, **MOBILE_APP})
+        resp = client.get(f"/api/v1/employees/{admin_me['id']}", headers={**anu_headers, **MOBILE_APP})
         assert resp.status_code == 404
 
 
@@ -203,7 +203,7 @@ class TestUpdateAccessControl:
         manager_headers, _ = login("manager")
         _, admin_me = login("admin")
         resp = client.put(
-            f"/employees/{admin_me['id']}",
+            f"/api/v1/employees/{admin_me['id']}",
             json={"name": "Hacked Admin"},
             headers={**manager_headers, **MOBILE_APP},
         )
@@ -212,7 +212,7 @@ class TestUpdateAccessControl:
     def test_manager_cannot_update_another_manager(self, client, login):
         manager_headers, manager_me = login("manager")
         resp = client.put(
-            f"/employees/{manager_me['id']}",
+            f"/api/v1/employees/{manager_me['id']}",
             json={"name": "Self Edit"},
             headers={**manager_headers, **MOBILE_APP},
         )
@@ -223,7 +223,7 @@ class TestUpdateAccessControl:
         admin_headers, _ = login("admin")
         _, manager_me = login("manager")
         resp = client.put(
-            f"/employees/{manager_me['id']}",
+            f"/api/v1/employees/{manager_me['id']}",
             json={"name": "Updated Mani"},
             headers=admin_headers,
         )
@@ -235,7 +235,7 @@ class TestUpdateAccessControl:
         manager_headers, _ = login("manager")
         _, anu = login("anu")
         resp = client.put(
-            f"/employees/{anu['id']}",
+            f"/api/v1/employees/{anu['id']}",
             json={"role": "admin"},
             headers={**manager_headers, **MOBILE_APP},
         )
@@ -245,7 +245,7 @@ class TestUpdateAccessControl:
         manager_headers, _ = login("manager")
         _, anu = login("anu")
         resp = client.put(
-            f"/employees/{anu['id']}",
+            f"/api/v1/employees/{anu['id']}",
             json={"role": "manager"},
             headers={**manager_headers, **MOBILE_APP},
         )
@@ -261,7 +261,7 @@ class TestDeleteAccessControl:
         manager_headers, _ = login("manager")
         _, admin_me = login("admin")
         resp = client.delete(
-            f"/employees/{admin_me['id']}",
+            f"/api/v1/employees/{admin_me['id']}",
             headers={**manager_headers, **MOBILE_APP},
         )
         assert resp.status_code == 404
@@ -269,7 +269,7 @@ class TestDeleteAccessControl:
     def test_manager_cannot_delete_another_manager(self, client, login):
         manager_headers, manager_me = login("manager")
         resp = client.delete(
-            f"/employees/{manager_me['id']}",
+            f"/api/v1/employees/{manager_me['id']}",
             headers={**manager_headers, **MOBILE_APP},
         )
         assert resp.status_code == 404
@@ -277,5 +277,5 @@ class TestDeleteAccessControl:
     def test_admin_can_delete_manager_employee(self, client, login):
         admin_headers, _ = login("admin")
         _, manager_me = login("manager")
-        resp = client.delete(f"/employees/{manager_me['id']}", headers=admin_headers)
+        resp = client.delete(f"/api/v1/employees/{manager_me['id']}", headers=admin_headers)
         assert resp.status_code == 204

@@ -41,7 +41,7 @@ def _lead(client, headers, assigned_to=None):
     body = {"first_name": "Asha", "phone": next(_PHONES), "source_id": source_id}
     if assigned_to is not None:
         body["assigned_to"] = assigned_to
-    r = client.post("/leads?allow_duplicate=false", json=body, headers=headers)
+    r = client.post("/api/v1/leads?allow_duplicate=false", json=body, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -56,7 +56,7 @@ def _message(lead_id, direction="in", body="hello", wamid=None):
 
 
 def _ids(client, headers):
-    return [c["lead_id"] for c in client.get("/whatsapp-inbox/conversations", headers=headers).json()["items"]]
+    return [c["lead_id"] for c in client.get("/api/v1/whatsapp-inbox/conversations", headers=headers).json()["items"]]
 
 
 def test_head_sees_all_conversations_and_staff_only_their_own(client, login):
@@ -85,7 +85,7 @@ def test_conversation_shows_last_message_unread_count_and_assignee(client, login
     _message(lead["id"], "in", "price?")
     _message(lead["id"], "out", "sending details")
 
-    row = client.get("/whatsapp-inbox/conversations", headers=admin_h).json()["items"][0]
+    row = client.get("/api/v1/whatsapp-inbox/conversations", headers=admin_h).json()["items"][0]
     assert row["unread_count"] == 2
     assert row["last_message"]["body"] == "sending details"
     assert row["last_message"]["direction"] == "out"
@@ -104,9 +104,9 @@ def test_search_matches_phone_and_name(client, login):
     lead = _lead(client, admin_h)
     _message(lead["id"])
     assert _ids(client, admin_h) == [lead["id"]]
-    found = client.get("/whatsapp-inbox/conversations", params={"search": lead["phone"][-6:]}, headers=admin_h).json()
+    found = client.get("/api/v1/whatsapp-inbox/conversations", params={"search": lead["phone"][-6:]}, headers=admin_h).json()
     assert [c["lead_id"] for c in found["items"]] == [lead["id"]]
-    none = client.get("/whatsapp-inbox/conversations", params={"search": "zzzz"}, headers=admin_h).json()
+    none = client.get("/api/v1/whatsapp-inbox/conversations", params={"search": "zzzz"}, headers=admin_h).json()
     assert none["items"] == [] and none["total"] == 0
 
 
@@ -117,8 +117,8 @@ def test_unread_count_counts_conversations_visible_to_the_user(client, login):
     mine = _lead(client, admin_h, anu["id"]); other = _lead(client, admin_h, raj["id"])
     _message(mine["id"]); _message(mine["id"]); _message(other["id"])
 
-    assert client.get("/whatsapp-inbox/unread-count", headers=admin_h).json() == {"count": 2}
-    assert client.get("/whatsapp-inbox/unread-count", headers=anu_h).json() == {"count": 1}
+    assert client.get("/api/v1/whatsapp-inbox/unread-count", headers=admin_h).json() == {"count": 2}
+    assert client.get("/api/v1/whatsapp-inbox/unread-count", headers=anu_h).json() == {"count": 1}
 
 
 def test_mark_read_clears_unread(client, login):
@@ -127,9 +127,9 @@ def test_mark_read_clears_unread(client, login):
     lead = _lead(client, admin_h, anu["id"])
     _message(lead["id"])
 
-    assert client.post(f"/whatsapp-inbox/conversations/{lead['id']}/mark-read", headers=anu_h).json() == {"ok": True}
-    assert client.get("/whatsapp-inbox/unread-count", headers=anu_h).json() == {"count": 0}
-    row = client.get("/whatsapp-inbox/conversations", headers=anu_h).json()["items"][0]
+    assert client.post(f"/api/v1/whatsapp-inbox/conversations/{lead['id']}/mark-read", headers=anu_h).json() == {"ok": True}
+    assert client.get("/api/v1/whatsapp-inbox/unread-count", headers=anu_h).json() == {"count": 0}
+    row = client.get("/api/v1/whatsapp-inbox/conversations", headers=anu_h).json()["items"][0]
     assert row["unread_count"] == 0
 
 
@@ -140,7 +140,7 @@ def test_staff_cannot_mark_someone_elses_conversation_read(client, login):
     lead = _lead(client, admin_h, raj["id"])
     _message(lead["id"])
 
-    assert client.post(f"/whatsapp-inbox/conversations/{lead['id']}/mark-read", headers=anu_h).status_code == 403
+    assert client.post(f"/api/v1/whatsapp-inbox/conversations/{lead['id']}/mark-read", headers=anu_h).status_code == 403
 
 
 def test_head_assigns_conversation_and_staff_then_sees_it(client, login):
@@ -151,7 +151,7 @@ def test_head_assigns_conversation_and_staff_then_sees_it(client, login):
     _message(lead["id"])
     assert _ids(client, anu_h) == []
 
-    r = client.post(f"/whatsapp-inbox/conversations/{lead['id']}/assign", json={"employee_id": anu["id"]}, headers=admin_h)
+    r = client.post(f"/api/v1/whatsapp-inbox/conversations/{lead['id']}/assign", json={"employee_id": anu["id"]}, headers=admin_h)
 
     assert r.status_code == 200, r.text
     assert _ids(client, anu_h) == [lead["id"]]
@@ -163,7 +163,7 @@ def test_staff_cannot_assign_a_conversation(client, login):
     lead = _lead(client, admin_h, anu["id"])
     _message(lead["id"])
 
-    r = client.post(f"/whatsapp-inbox/conversations/{lead['id']}/assign", json={"employee_id": anu["id"]}, headers=anu_h)
+    r = client.post(f"/api/v1/whatsapp-inbox/conversations/{lead['id']}/assign", json={"employee_id": anu["id"]}, headers=anu_h)
     assert r.status_code == 403
 
 
@@ -171,13 +171,13 @@ def test_assign_rejects_an_unknown_employee(client, login):
     admin_h, _ = login("admin")
     lead = _lead(client, admin_h)
     _message(lead["id"])
-    r = client.post(f"/whatsapp-inbox/conversations/{lead['id']}/assign", json={"employee_id": 99999}, headers=admin_h)
+    r = client.post(f"/api/v1/whatsapp-inbox/conversations/{lead['id']}/assign", json={"employee_id": 99999}, headers=admin_h)
     assert r.status_code == 400
 
 
 def test_inbox_requires_sign_in(client):
-    assert client.get("/whatsapp-inbox/conversations").status_code == 401
-    assert client.get("/whatsapp-inbox/unread-count").status_code == 401
+    assert client.get("/api/v1/whatsapp-inbox/conversations").status_code == 401
+    assert client.get("/api/v1/whatsapp-inbox/unread-count").status_code == 401
 
 
 # ── Inbound webhook ──────────────────────────────────────────────────────────
@@ -240,12 +240,12 @@ def test_incoming_message_shows_unread_in_the_thread_until_marked_read(client, l
     lead = _lead(client, admin_h)
     _message(lead["id"], "out", "welcome")
     _process_whatsapp_lead(lead["phone"], _inbound(lead["phone"], "wamid.D1"), "test")
-    url = f"/leads/{lead['id']}/whatsapp-messages"
+    url = f"/api/v1/leads/{lead['id']}/whatsapp-messages"
 
     assert [m["is_read"] for m in client.get(url, headers=admin_h).json()] == [True, False]
-    assert client.get("/whatsapp-inbox/unread-count", headers=admin_h).json() == {"count": 1}
+    assert client.get("/api/v1/whatsapp-inbox/unread-count", headers=admin_h).json() == {"count": 1}
 
-    client.post(f"/whatsapp-inbox/conversations/{lead['id']}/mark-read", headers=admin_h)
+    client.post(f"/api/v1/whatsapp-inbox/conversations/{lead['id']}/mark-read", headers=admin_h)
 
     assert [m["is_read"] for m in client.get(url, headers=admin_h).json()] == [True, True]
 
@@ -257,7 +257,7 @@ def test_webhook_logs_the_move_to_contacted_on_the_timeline(client, login):
 
     _process_whatsapp_lead(lead["phone"], _inbound(lead["phone"], "wamid.E1"), "test")
 
-    rows = client.get(f"/leads/{lead['id']}/timeline", headers=admin_h).json()
+    rows = client.get(f"/api/v1/leads/{lead['id']}/timeline", headers=admin_h).json()
     change = next(r for r in rows if r["action"] == "status_changed")
     assert (change["old_value"], change["new_value"], change["actor_name"]) == ("new", "contacted", None)
 

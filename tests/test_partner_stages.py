@@ -10,7 +10,7 @@ def _contact(client, headers, sources, **overrides):
         "consumer_profile": {"house_stage": "ready"},
     }
     body.update(overrides)
-    response = client.post("/contacts", json=body, headers=headers)
+    response = client.post("/api/v1/contacts", json=body, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -28,7 +28,7 @@ def _stage_id(slug: str, contact_type: str) -> int:
 
 
 def _move(client, headers, admin, contact_id, stage_id):
-    return client.post(f"/contacts/{contact_id}/stages", headers=headers,
+    return client.post(f"/api/v1/contacts/{contact_id}/stages", headers=headers,
                        json={"stage_id": stage_id, "changed_by": admin["id"]})
 
 
@@ -63,5 +63,5 @@ def test_consumer_cannot_use_partner_only_stages(client, login, lead_source_id):
 
 def test_partner_stages_do_not_appear_on_the_consumer_board(client, login):
     headers, _ = login("anu")
-    slugs = [s["slug"] for s in client.get("/pipeline/stages?contact_type=consumer", headers=headers).json()]
+    slugs = [s["slug"] for s in client.get("/api/v1/pipeline/stages?contact_type=consumer", headers=headers).json()]
     assert not {"demo_introduction", "active", "inactive"} & set(slugs)

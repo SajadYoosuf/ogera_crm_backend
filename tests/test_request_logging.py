@@ -26,7 +26,7 @@ def test_first_event_arrives_before_the_stream_ends():
     app = FastAPI()
     app.add_middleware(RequestLoggingMiddleware)
 
-    @app.get("/events")
+    @app.get("/api/v1/events")
     def events():
         def stream():
             yield "retry: 3000\n\n"

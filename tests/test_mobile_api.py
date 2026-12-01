@@ -26,7 +26,7 @@ def _contact(client, headers, sources, **overrides):
         "consumer_profile": {"house_stage": "ready"},
     }
     body.update(overrides)
-    response = client.post("/contacts", json=body, headers=headers)
+    response = client.post("/api/v1/contacts", json=body, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -41,14 +41,14 @@ def test_login_returns_token_and_employee(login):
 
 
 def test_login_rejects_wrong_password(client):
-    response = client.post("/auth/login", json={"email": "anu@example.com", "password": "nope"}, headers=MOBILE_APP)
+    response = client.post("/api/v1/auth/login", json={"email": "anu@example.com", "password": "nope"}, headers=MOBILE_APP)
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid email or password"
 
 
 def test_protected_routes_need_a_token(client):
-    assert client.get("/contacts").status_code in (401, 403)
-    assert client.get("/tasks").status_code in (401, 403)
+    assert client.get("/api/v1/contacts").status_code in (401, 403)
+    assert client.get("/api/v1/tasks").status_code in (401, 403)
 
 
 # --- contacts: list, stages ------------------------------------------------------------
@@ -58,7 +58,7 @@ def test_list_rows_carry_house_stage_and_location(client, login, lead_source_id)
     _contact(client, headers, lead_source_id)
     _contact(client, headers, lead_source_id, name="Beena", phone="9876500000",
              consumer_profile={"house_stage": "under_construction"})
-    rows = {r["name"]: r for r in client.get("/contacts", headers=headers).json()["items"]}
+    rows = {r["name"]: r for r in client.get("/api/v1/contacts", headers=headers).json()["items"]}
     assert rows["Arun Kumar"]["house_stage"] == "ready"
     assert rows["Beena"]["house_stage"] == "under_construction"
     assert rows["Arun Kumar"]["latitude"] is None
@@ -66,7 +66,7 @@ def test_list_rows_carry_house_stage_and_location(client, login, lead_source_id)
 
 def test_stage_types_are_ordered_and_skip_legacy_referral(client, login):
     headers, _ = login("anu")
-    stages = client.get("/pipeline/stages?contact_type=consumer", headers=headers).json()
+    stages = client.get("/api/v1/pipeline/stages?contact_type=consumer", headers=headers).json()
     slugs = [s["slug"] for s in stages]
     assert slugs[0] == "new_lead" and "referral" not in slugs
     assert [s["order_index"] for s in stages] == list(range(len(stages)))
@@ -77,7 +77,7 @@ def test_stage_types_are_ordered_and_skip_legacy_referral(client, login):
 
 def test_directory_is_open_to_staff(client, login):
     headers, _ = login("anu")
-    directory = client.get("/employees/directory", headers=headers)
+    directory = client.get("/api/v1/employees/directory", headers=headers)
     assert directory.status_code == 200
     assert {"Ada Admin", "Anu Sales"} <= {e["name"] for e in directory.json()}
     assert set(directory.json()[0]) == {"id", "name", "role", "phone"}
@@ -86,8 +86,8 @@ def test_directory_is_open_to_staff(client, login):
 def test_directory_hides_deactivated_staff(client, login):
     admin_headers, _ = login("admin")
     _, raj = login("raj")
-    client.put(f"/employees/{raj['id']}", json={"is_active": False}, headers=admin_headers)
-    names = [e["name"] for e in client.get("/employees/directory", headers=admin_headers).json()]
+    client.put(f"/api/v1/employees/{raj['id']}", json={"is_active": False}, headers=admin_headers)
+    names = [e["name"] for e in client.get("/api/v1/employees/directory", headers=admin_headers).json()]
     assert "Raj Sales" not in names
 
 
@@ -97,24 +97,24 @@ def test_schedule_then_complete_a_followup(client, login, lead_source_id):
     headers, anu = login("anu")
     contact = _contact(client, headers, lead_source_id, assigned_to=anu["id"])
     # Contact auto-creates a followup, but schedule another one for testing
-    scheduled = client.post(f"/contacts/{contact['id']}/followups", headers=headers, json={
+    scheduled = client.post(f"/api/v1/contacts/{contact['id']}/followups", headers=headers, json={
         "channel": "call", "due_at": (datetime.datetime.now() + datetime.timedelta(hours=2)).isoformat(), "assigned_to": anu["id"], "notes": "Call back",
     })
     assert scheduled.status_code == 201
     task = scheduled.json()
 
-    open_tasks = client.get("/tasks", headers=headers).json()
+    open_tasks = client.get("/api/v1/tasks", headers=headers).json()
     assert any(t["id"] == task["id"] for t in open_tasks["items"])
     assert any(t["contact_name"] == "Arun Kumar" for t in open_tasks["items"])
 
-    missing_outcome = client.patch(f"/contacts/{contact['id']}/followups/{task['id']}",
+    missing_outcome = client.patch(f"/api/v1/contacts/{contact['id']}/followups/{task['id']}",
                                    json={"status": "completed"}, headers=headers)
     assert missing_outcome.status_code == 422
 
-    done = client.patch(f"/contacts/{contact['id']}/followups/{task['id']}",
+    done = client.patch(f"/api/v1/contacts/{contact['id']}/followups/{task['id']}",
                         json={"status": "completed", "outcome": "done", "notes": "Will order Friday"}, headers=headers)
     assert done.status_code == 200 and done.json()["status"] == "completed"
-    log = client.get(f"/contacts/{contact['id']}/activities", headers=headers).json()
+    log = client.get(f"/api/v1/contacts/{contact['id']}/activities", headers=headers).json()
     assert any(a["notes"] == "Will order Friday" for a in log)
 
 
@@ -125,7 +125,7 @@ def test_list_rows_expose_source_slug_and_partner_work_area(client, login, lead_
     _contact(client, headers, lead_source_id)
     _contact(client, headers, lead_source_id, name="Plumber Joy", phone="9100000009", contact_type="partner",
              consumer_profile=None, partner_profile={"profession_type": "plumber", "work_area": "Feroke"})
-    rows = {r["name"]: r for r in client.get("/contacts", headers=headers).json()["items"]}
+    rows = {r["name"]: r for r in client.get("/api/v1/contacts", headers=headers).json()["items"]}
     assert rows["Arun Kumar"]["lead_source"] == {"id": lead_source_id("meta"), "name": "Meta", "slug": "meta"}
     assert rows["Plumber Joy"]["work_area"] == "Feroke"
     assert rows["Plumber Joy"]["profession_type"] == "plumber"
@@ -142,7 +142,7 @@ def test_unattributed_filter_finds_contacts_without_a_creator(client, login, lea
         db.get(Contact, orphan["id"]).created_by = None
         db.commit()
 
-    body = client.get("/contacts", params={"unattributed": True}, headers=headers).json()
+    body = client.get("/api/v1/contacts", params={"unattributed": True}, headers=headers).json()
     assert [r["name"] for r in body["items"]] == ["Legacy row"]
     assert body["items"][0]["created_by"] is None
 
@@ -156,18 +156,18 @@ def test_create_contact_without_name_succeeds(client, login, lead_source_id):
         "phone": "9800000001",
         "lead_source_id": lead_source_id("meta"),
     }
-    r = client.post("/contacts", json=body, headers=headers)
+    r = client.post("/api/v1/contacts", json=body, headers=headers)
     assert r.status_code == 201, r.text
     assert r.json()["name"] is None
 
 
 def test_nameless_contact_appears_in_list_without_crash(client, login, lead_source_id):
     headers, _ = login("admin")
-    client.post("/contacts", json={
+    client.post("/api/v1/contacts", json={
         "contact_type": "consumer", "phone": "9800000002",
         "lead_source_id": lead_source_id("meta"),
     }, headers=headers)
-    items = client.get("/contacts", headers=headers).json()["items"]
+    items = client.get("/api/v1/contacts", headers=headers).json()["items"]
     nameless = [r for r in items if r["phone"] == "9800000002"]
     assert len(nameless) == 1
     assert nameless[0]["name"] is None
@@ -175,22 +175,22 @@ def test_nameless_contact_appears_in_list_without_crash(client, login, lead_sour
 
 def test_nameless_contact_get_by_id_works(client, login, lead_source_id):
     headers, _ = login("admin")
-    created = client.post("/contacts", json={
+    created = client.post("/api/v1/contacts", json={
         "contact_type": "consumer", "phone": "9800000003",
         "lead_source_id": lead_source_id("meta"),
     }, headers=headers).json()
-    fetched = client.get(f"/contacts/{created['id']}", headers=headers).json()
+    fetched = client.get(f"/api/v1/contacts/{created['id']}", headers=headers).json()
     assert fetched["name"] is None
     assert fetched["phone"] == "9800000003"
 
 
 def test_phone_uniqueness_works_for_nameless_contact(client, login, lead_source_id):
     headers, _ = login("admin")
-    client.post("/contacts", json={
+    client.post("/api/v1/contacts", json={
         "contact_type": "consumer", "phone": "9800000006",
         "lead_source_id": lead_source_id("meta"),
     }, headers=headers)
-    duplicate = client.post("/contacts", json={
+    duplicate = client.post("/api/v1/contacts", json={
         "contact_type": "consumer", "phone": "9800000006",
         "lead_source_id": lead_source_id("meta"),
     }, headers=headers)
@@ -201,9 +201,9 @@ def test_stage_history_is_newest_first_even_within_one_second(client, login, lea
     headers, admin = login("admin")
     contact = _contact(client, headers, lead_source_id)
     for stage in ("first_call", "connected"):
-        assert client.post(f"/contacts/{contact['id']}/stages", headers=headers,
+        assert client.post(f"/api/v1/contacts/{contact['id']}/stages", headers=headers,
                            json={"stage_id": _stage_id(stage), "changed_by": admin["id"]}).status_code == 201
-    history = client.get(f"/contacts/{contact['id']}/stages", headers=headers).json()
+    history = client.get(f"/api/v1/contacts/{contact['id']}/stages", headers=headers).json()
     assert [row["stage_slug"] for row in history] == ["connected", "first_call", "new_lead"]
 
 
@@ -213,7 +213,7 @@ def test_followup_channel_is_any_active_activity_type_except_internal_note(clien
     due_at = (datetime.datetime.now() + datetime.timedelta(hours=2)).isoformat()
 
     def schedule(channel):
-        return client.post(f"/contacts/{contact['id']}/followups", headers=headers,
+        return client.post(f"/api/v1/contacts/{contact['id']}/followups", headers=headers,
                            json={"channel": channel, "due_at": due_at, "assigned_to": anu["id"]})
 
     demo = schedule("demo")
@@ -230,14 +230,14 @@ def test_history_lists_stages_followups_and_owner_changes(client, login, lead_so
     admin_headers, _ = login("admin")
     _, raj = login("raj")
     contact = _contact(client, headers, lead_source_id, assigned_to=anu["id"])
-    scheduled = client.post(f"/contacts/{contact['id']}/followups", headers=headers, json={
+    scheduled = client.post(f"/api/v1/contacts/{contact['id']}/followups", headers=headers, json={
         "title": "Send quote", "channel": "call", "due_at": (datetime.datetime.now() + datetime.timedelta(days=1)).isoformat(), "assigned_to": anu["id"],
     })
     assert scheduled.status_code == 201
-    moved = client.put(f"/contacts/{contact['id']}", json={"assigned_to": raj["id"]}, headers=admin_headers)
+    moved = client.put(f"/api/v1/contacts/{contact['id']}", json={"assigned_to": raj["id"]}, headers=admin_headers)
     assert moved.status_code == 200
 
-    history = client.get(f"/contacts/{contact['id']}/history", headers=admin_headers).json()
+    history = client.get(f"/api/v1/contacts/{contact['id']}/history", headers=admin_headers).json()
     assert {"stage", "followup", "assignment"} <= {e["event_type"] for e in history}
     assert any(e["event_type"] == "followup" and e["title"] == "Send quote" for e in history)
     change = [e for e in history if e["event_type"] == "assignment" and e["assigned_to_name"] == raj["name"]]
