@@ -27,6 +27,10 @@ from .fcm_device import FcmDevice
 from .product import Product
 from .product_field_definition import ProductFieldDefinition
 from .contact_product import ContactProduct
+from .sale import Sale
+from .sale_item import SaleItem
+from .sale_payment import SalePayment
+from .sale_sequence import SaleSequence
 
 __all__ = [
     "Lead",
@@ -58,4 +62,8 @@ __all__ = [
     "Product",
     "ProductFieldDefinition",
     "ContactProduct",
+    "Sale",
+    "SaleItem",
+    "SalePayment",
+    "SaleSequence",
 ]
