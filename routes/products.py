@@ -19,6 +19,7 @@ LIST FIELDS:
 """
 
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
@@ -83,6 +84,9 @@ def _list_item(product: Product, show_defs) -> ProductListItem:
 def list_products(
     q: str | None = Query(None, max_length=120, description="Matches part of the name or the SKU"),
     active: bool | None = Query(None, description="true = active only, false = inactive only, omit = all"),
+    sort: Literal["name", "price_asc", "price_desc", "updated_desc"] = Query(
+        "name", description="name = A–Z, price_asc / price_desc = by price, updated_desc = recently updated first"
+    ),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_tenant_db),
@@ -99,11 +103,18 @@ def list_products(
             )
         )
 
+    order_by = {
+        "name": (Product.name, Product.id),
+        "price_asc": (Product.price, Product.id),
+        "price_desc": (Product.price.desc(), Product.id),
+        "updated_desc": (Product.updated_at.desc().nulls_last(), Product.id.desc()),
+    }[sort]
+
     total = db.scalar(select(func.count(Product.id)).where(*conditions)) or 0
     rows = db.scalars(
         select(Product)
         .where(*conditions)
-        .order_by(Product.name, Product.id)
+        .order_by(*order_by)
         .offset(skip)
         .limit(limit)
     ).all()
