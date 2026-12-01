@@ -130,8 +130,8 @@ def list_field_definitions_for_entity(
     "",
     response_model=ContactFieldDefinitionResponse,
     status_code=201,
-    summary="Create a new field definition (admin only)",
-    dependencies=[Depends(require_roles("admin"))],
+    summary="Create a new field definition (admin and manager)",
+    dependencies=[Depends(require_roles("admin", "manager"))],
 )
 def create_field_definition(
     body: ContactFieldDefinitionCreate,
@@ -139,7 +139,7 @@ def create_field_definition(
     _: Employee = Depends(get_current_user),
 ):
     """
-    Admin-only: add a new field to consumer, partner, or dealer contact profiles.
+    Admin and manager: add a new field to consumer, partner, or dealer contact profiles.
 
     Rules:
       - entity_type must be 'consumer', 'partner', or 'dealer'.
@@ -201,8 +201,8 @@ def create_field_definition(
 @router.patch(
     "/by-id/{definition_id}",
     response_model=ContactFieldDefinitionResponse,
-    summary="Update a field definition (admin only)",
-    dependencies=[Depends(require_roles("admin"))],
+    summary="Update a field definition (admin and manager)",
+    dependencies=[Depends(require_roles("admin", "manager"))],
 )
 def update_field_definition(
     definition_id: int,
@@ -211,7 +211,7 @@ def update_field_definition(
     _: Employee = Depends(get_current_user),
 ):
     """
-    Admin-only: update label, options, required flag, sort order, or active status.
+    Admin and manager: update label, options, required flag, sort order, or active status.
 
     Only the fields sent in the request body are changed (PATCH semantics).
 

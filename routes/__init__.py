@@ -5,6 +5,9 @@ from .lead_whatsapp import router as lead_whatsapp_router
 from .lead_tasks import router as lead_tasks_router
 from .branches import router as branches_router
 from .contact_fields import router as contact_fields_router
+from .products import router as products_router
+from .product_field_definitions import router as product_field_definitions_router
+from .contact_products import router as contact_products_router
 from .lead_inbound import router as lead_inbound_router
 from .webhooks import router as webhooks_router
 from .api_keys import router as api_keys_router
@@ -28,4 +31,4 @@ from .dashboard import router as dashboard_router
 from .platform_tenants import router as platform_tenants_router
 from .platform_auth import router as platform_auth_router
 
-__all__ = ["leads_router", "lead_inbound_router", "webhooks_router", "api_keys_router", "auth_router", "password_reset_router", "contacts_router", "contact_interactions_router", "recent_activity_router", "employees_router", "lead_sources_router", "notifications_router", "pipeline_router", "roles_router", "settings_router", "diagnostics_router", "branches_router", "contact_fields_router", "lead_interactions_router", "lead_statuses_router", "lead_whatsapp_router", "lead_tasks_router", "followup_settings_router", "whatsapp_inbox_router", "whatsapp_config_router", "whatsapp_templates_router", "dashboard_router", "platform_tenants_router", "platform_auth_router"]
+__all__ = ["leads_router", "lead_inbound_router", "webhooks_router", "api_keys_router", "auth_router", "password_reset_router", "contacts_router", "contact_interactions_router", "recent_activity_router", "employees_router", "lead_sources_router", "notifications_router", "pipeline_router", "roles_router", "settings_router", "diagnostics_router", "branches_router", "contact_fields_router", "products_router", "product_field_definitions_router", "contact_products_router", "lead_interactions_router", "lead_statuses_router", "lead_whatsapp_router", "lead_tasks_router", "followup_settings_router", "whatsapp_inbox_router", "whatsapp_config_router", "whatsapp_templates_router", "dashboard_router", "platform_tenants_router", "platform_auth_router"]
