@@ -113,3 +113,77 @@ class CustomerRestoreResponse(BaseModel):
     id: int
     name: str | None
     phone: str
+
+
+# ── Sale detail, payments, status and items (GET/POST/PATCH /sales/{id}...) ──
+
+class SaleDetailItem(BaseModel):
+    id: int
+    product_id: int | None
+    product_name: str
+    quantity: str
+    unit_price: str
+    discount: str
+    line_total: str
+
+
+class SaleDetailPayment(BaseModel):
+    id: int
+    amount: str
+    method: Literal["cash", "upi", "card", "bank", "other"]
+    other_note: str | None
+    reference: str | None
+    paid_at: datetime.datetime
+    recorded_by: SaleRef
+
+
+class SaleDetailHistory(BaseModel):
+    id: int
+    entity_type: str
+    action: str
+    actor: SaleRef | None
+    old_value: str | None
+    new_value: str | None
+    created_at: datetime.datetime
+
+
+class SaleDetailActions(BaseModel):
+    # What the signed-in user may do right now. The server enforces the same rules on every call.
+    can_record_payment: bool
+    can_cancel: bool
+    can_edit_items: bool
+    # Forward moves only; cancel is separate (can_cancel).
+    next_statuses: list[Literal["confirmed", "delivered"]]
+
+
+class SaleDetail(BaseModel):
+    id: int
+    sale_no: str
+    sold_at: datetime.datetime
+    source: Literal["pipeline", "direct"]
+    order_status: Literal["placed", "confirmed", "delivered", "cancelled"]
+    cancel_reason: str | None
+    notes: str | None
+    branch: SaleRef
+    created_by: SaleRef
+    customer: SaleCustomer
+    items: list[SaleDetailItem]
+    subtotal: str
+    discount_total: str
+    total_amount: str
+    paid_amount: str
+    balance_due: str
+    payment_status: Literal["unpaid", "partial", "paid"]
+    payments: list[SaleDetailPayment]
+    history: list[SaleDetailHistory]
+    actions: SaleDetailActions
+
+
+class SaleStatusChange(BaseModel):
+    order_status: Literal["confirmed", "delivered", "cancelled"]
+    # Required when order_status is 'cancelled' (manager and admin only).
+    cancel_reason: str | None = Field(None, max_length=500)
+
+
+class SaleItemsReplace(BaseModel):
+    items: list[SaleLineIn] = Field(min_length=1, max_length=50)

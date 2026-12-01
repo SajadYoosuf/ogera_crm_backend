@@ -19,10 +19,15 @@ from schemas.sale import (
     CustomerRestoreResponse,
     SaleCreate,
     SaleCreateResponse,
+    SaleDetail,
+    SaleItemsReplace,
     SaleListResponse,
+    SalePaymentIn,
+    SaleStatusChange,
 )
 from services.customer_resolution import lookup_customer, normalise_phone_key, restore_customer
 from services.sale_create_service import create_sale, sale_money_summary
+from services.sale_detail_service import change_status, get_sale_detail, record_payment, replace_items
 from services.sale_service import list_sales
 
 logger = logging.getLogger(__name__)
@@ -130,3 +135,59 @@ def post_restore_customer(
         logger.error("restore customer — database error: %s", exc)
         raise HTTPException(status_code=503, detail="Server unavailable, please retry in a moment.")
     return CustomerRestoreResponse(id=contact.id, name=contact.name, phone=contact.phone)
+
+
+# ── Sale detail and changes (BE-16 to BE-20) ─────────────────────────────────
+
+def _change_then_read(db: Session, change, employee: Employee, sale_id: int, *args) -> dict:
+    """Run one change, commit it, and return the sale as it now stands. Rule failures roll back."""
+    try:
+        change(db, employee, sale_id, *args)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("sale change — database error: %s", exc)
+        raise HTTPException(status_code=503, detail="Server unavailable, please retry in a moment.")
+    return get_sale_detail(db, employee, sale_id)
+
+
+@router.get("/{sale_id}", response_model=SaleDetail, summary="One sale: items, payments, balance and history")
+def get_sale(
+    sale_id: int,
+    current_user: Employee = Depends(get_current_user),
+    db: Session = Depends(get_tenant_db),
+):
+    return get_sale_detail(db, current_user, sale_id)
+
+
+@router.post("/{sale_id}/payments", response_model=SaleDetail, status_code=201, summary="Record a payment")
+def post_sale_payment(
+    sale_id: int,
+    body: SalePaymentIn,
+    current_user: Employee = Depends(get_current_user),
+    db: Session = Depends(get_tenant_db),
+):
+    return _change_then_read(db, record_payment, current_user, sale_id, body)
+
+
+@router.patch("/{sale_id}/status", response_model=SaleDetail, summary="Move the order status forward, or cancel")
+def patch_sale_status(
+    sale_id: int,
+    body: SaleStatusChange,
+    current_user: Employee = Depends(get_current_user),
+    db: Session = Depends(get_tenant_db),
+):
+    return _change_then_read(db, change_status, current_user, sale_id, body)
+
+
+@router.patch("/{sale_id}/items", response_model=SaleDetail, summary="Replace the items (placed or confirmed only)")
+def patch_sale_items(
+    sale_id: int,
+    body: SaleItemsReplace,
+    current_user: Employee = Depends(get_current_user),
+    db: Session = Depends(get_tenant_db),
+):
+    return _change_then_read(db, replace_items, current_user, sale_id, body)
