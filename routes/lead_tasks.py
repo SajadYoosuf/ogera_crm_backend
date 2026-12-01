@@ -23,7 +23,7 @@ import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from auth import get_current_user, get_tenant_db
@@ -80,37 +80,70 @@ def _extra_filters(
     if status:
         filters.append(Interaction.status == status)
     if contact_type == "lead":
-        filters.append(Lead.contact_id.is_(None))
+        # Leads not converted yet: lead rows with no linked contact (contact rows never match).
+        filters.append(and_(Interaction.entity_type == "lead", Lead.contact_id.is_(None)))
     elif contact_type in ("consumer", "partner"):
         filters.append(Contact.contact_type == contact_type)
     return filters
 
 
 def _base_filters(current_user: Employee, assigned_to: int | None, q: str | None) -> list:
-    filters = [
-        Interaction.entity_type == "lead",
-        Interaction.kind == "task",
-        Lead.deleted_at.is_(None),
-    ]
+    """
+    Tasks on leads and on contacts.
+
+    Lead tasks: staff see tasks assigned to them (existing rule).
+    Contact tasks: the same visibility as the contact list (services/contacts list rule):
+    the contact is assigned to or created by the employee, or they hold an open task on it.
+    """
+    is_lead_task = and_(Interaction.entity_type == "lead", Lead.deleted_at.is_(None))
+    is_contact_task = and_(Interaction.entity_type == "contact", Contact.deleted_at.is_(None))
+    filters = [Interaction.kind == "task", or_(is_lead_task, is_contact_task)]
     if not lead_access.is_head(current_user):
-        filters.append(Interaction.assigned_to == current_user.id)
+        me = current_user.id
+        filters.append(or_(
+            and_(Interaction.entity_type == "lead", Interaction.assigned_to == me),
+            and_(
+                Interaction.entity_type == "contact",
+                or_(
+                    Contact.assigned_to == me,
+                    Contact.created_by == me,
+                    Contact.id.in_(lead_access.open_task_contact_ids_for(me)),
+                ),
+            ),
+        ))
     elif assigned_to is not None:
         filters.append(Interaction.assigned_to == assigned_to)
     term = (q or "").strip()
     if term:
         like = f"%{term.lower()}%"
-        full_name = func.lower(func.coalesce(Lead.first_name, "") + " " + func.coalesce(Lead.last_name, ""))
+        party_name = case(
+            (Interaction.entity_type == "contact", func.coalesce(Contact.name, "")),
+            else_=func.coalesce(Lead.first_name, "") + " " + func.coalesce(Lead.last_name, ""),
+        )
+        party_phone = case(
+            (Interaction.entity_type == "contact", func.coalesce(Contact.phone, "")),
+            else_=func.coalesce(Lead.phone, ""),
+        )
         filters.append(or_(
-            full_name.like(like),
-            func.lower(func.coalesce(Lead.phone, "")).like(like),
+            func.lower(party_name).like(like),
+            func.lower(party_phone).like(like),
             func.lower(func.coalesce(Interaction.title, "")).like(like),
         ))
     return filters
 
 
 def _joined(stmt):
-    """Attach the task's lead and that lead's linked contact (one row each, so counts stay exact)."""
-    return stmt.join(Lead, Lead.id == Interaction.entity_id).outerjoin(Contact, Contact.id == Lead.contact_id)
+    """
+    Attach the task's party: its lead (lead tasks) or its contact (contact tasks), and the lead's
+    linked contact. Outer joins, one row per task, so counts stay exact.
+    """
+    return (
+        stmt.outerjoin(Lead, and_(Lead.id == Interaction.entity_id, Interaction.entity_type == "lead"))
+        .outerjoin(Contact, Contact.id == case(
+            (Interaction.entity_type == "contact", Interaction.entity_id),
+            else_=Lead.contact_id,
+        ))
+    )
 
 
 def _completed_at_subquery():
@@ -164,10 +197,24 @@ def list_lead_tasks(
 
     items = _enrich_many(db, rows)
     leads = {}
-    lead_ids = {r.entity_id for r in rows}
+    lead_ids = {r.entity_id for r in rows if r.entity_type == "lead"}
     if lead_ids:
         leads = {l.id: l for l in db.scalars(select(Lead).where(Lead.id.in_(lead_ids))).all()}
+    contacts = {}
+    contact_ids = {r.entity_id for r in rows if r.entity_type == "contact"}
+    if contact_ids:
+        contacts = {c.id: c for c in db.scalars(select(Contact).where(Contact.id.in_(contact_ids))).all()}
     for item in items:
+        if item["entity_type"] == "contact":
+            # Contact follow-up: the contact's own name and phone; no lead fields.
+            contact = contacts.get(item["entity_id"])
+            item["contact_name"] = (contact.name if contact else None) or f"Contact #{item['entity_id']}"
+            item["contact_phone"] = contact.phone if contact else None
+            # Same keys as lead rows so the Tasks table renders both the same way.
+            item["lead_name"] = item["contact_name"]
+            item["lead_phone"] = item["contact_phone"]
+            item["lead_status"] = None
+            continue
         lead = leads.get(item["entity_id"])
         name = " ".join(p for p in ((lead.first_name, lead.last_name) if lead else ()) if p)
         item["lead_name"] = name or f"Lead #{item['entity_id']}"
