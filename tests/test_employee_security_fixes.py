@@ -41,7 +41,7 @@ class TestPhoneNormalization:
     def test_phone_with_country_code_is_stored_normalized(self, client, login, no_mail):
         """POST with '+919800000091' → stored and returned as '9800000091'."""
         headers, _ = login("admin")
-        resp = client.post("/employees", json={
+        resp = client.post("/api/v1/employees", json={
             "name": "Normalize Test",
             "email": "normalize.test@example.com",
             "password": "Passw0rd!",
@@ -54,7 +54,7 @@ class TestPhoneNormalization:
     def test_phone_with_spaces_and_dashes_is_normalized(self, client, login, no_mail):
         """'+91 980-000-0092' → '9800000092'."""
         headers, _ = login("admin")
-        resp = client.post("/employees", json={
+        resp = client.post("/api/v1/employees", json={
             "name": "Format Test",
             "email": "format.test@example.com",
             "password": "Passw0rd!",
@@ -68,7 +68,7 @@ class TestPhoneNormalization:
         """'+919000000003' has the same last 10 digits as seed employee 'anu' (9000000003).
         It must be rejected with 409, not silently stored as a different number."""
         headers, _ = login("admin")
-        resp = client.post("/employees", json={
+        resp = client.post("/api/v1/employees", json={
             "name": "Country Code Dup",
             "email": "cc.dup@example.com",
             "password": "Passw0rd!",
@@ -82,7 +82,7 @@ class TestPhoneNormalization:
         """Updating raj's phone to '+91 900 000 0003' (same last 10 as anu) must be 409."""
         admin_headers, _ = login("admin")
         _, raj = login("raj")
-        resp = client.put(f"/employees/{raj['id']}", json={"phone": "+91 900 000 0003"}, headers=admin_headers)
+        resp = client.put(f"/api/v1/employees/{raj['id']}", json={"phone": "+91 900 000 0003"}, headers=admin_headers)
         assert resp.status_code == 409
         assert "phone" in resp.json()["detail"].lower()
 
@@ -91,7 +91,7 @@ class TestPhoneNormalization:
         admin_headers, _ = login("admin")
         _, raj = login("raj")
         # raj's stored phone is 9000000004 — sending +919000000004 should be accepted
-        resp = client.put(f"/employees/{raj['id']}", json={"phone": "+919000000004", "name": "Raj Renamed"}, headers=admin_headers)
+        resp = client.put(f"/api/v1/employees/{raj['id']}", json={"phone": "+919000000004", "name": "Raj Renamed"}, headers=admin_headers)
         assert resp.status_code == 200, resp.text
         assert resp.json()["phone"] == "9000000004"
 
@@ -111,13 +111,13 @@ class TestGetEmployeeIDAR:
         _, raj = login("raj")
 
         anu_headers, _ = login("anu")
-        resp = client.get(f"/employees/{raj['id']}", headers=anu_headers)
+        resp = client.get(f"/api/v1/employees/{raj['id']}", headers=anu_headers)
         assert resp.status_code == 403, resp.text
 
     def test_sales_exec_can_fetch_own_profile(self, client, login):
         """anu must be able to read their own record — self-lookup is always allowed."""
         anu_headers, anu = login("anu")
-        resp = client.get(f"/employees/{anu['id']}", headers={**anu_headers, **MOBILE_APP})
+        resp = client.get(f"/api/v1/employees/{anu['id']}", headers={**anu_headers, **MOBILE_APP})
         assert resp.status_code == 200, resp.text
         assert resp.json()["id"] == anu["id"]
 
@@ -125,19 +125,19 @@ class TestGetEmployeeIDAR:
         """A manager must be able to look up any visible employee by id."""
         manager_headers, _ = login("manager")
         _, raj = login("raj")
-        resp = client.get(f"/employees/{raj['id']}", headers=manager_headers)
+        resp = client.get(f"/api/v1/employees/{raj['id']}", headers=manager_headers)
         assert resp.status_code == 200, resp.text
         assert resp.json()["id"] == raj["id"]
 
     def test_admin_can_fetch_another_employees_profile(self, client, login):
         admin_headers, _ = login("admin")
         _, raj = login("raj")
-        resp = client.get(f"/employees/{raj['id']}", headers=admin_headers)
+        resp = client.get(f"/api/v1/employees/{raj['id']}", headers=admin_headers)
         assert resp.status_code == 200, resp.text
 
     def test_unauthenticated_request_is_rejected(self, client, login):
         _, raj = login("raj")
-        assert client.get(f"/employees/{raj['id']}").status_code == 401
+        assert client.get(f"/api/v1/employees/{raj['id']}").status_code == 401
 
 
 # ===========================================================================
@@ -149,7 +149,7 @@ class TestSoftDeleteClearsFcmDevices:
     so push notifications are no longer delivered to their devices."""
 
     def _register_token(self, client, headers, token: str):
-        resp = client.post("/employees/me/fcm-token", json={"token": token, "platform": "android"}, headers=headers)
+        resp = client.post("/api/v1/employees/me/fcm-token", json={"token": token, "platform": "android"}, headers=headers)
         assert resp.status_code == 200, resp.text
 
     def _device_count(self, employee_id: int) -> int:
@@ -166,7 +166,7 @@ class TestSoftDeleteClearsFcmDevices:
         assert self._device_count(raj["id"]) == 1
 
         # Admin soft-deletes raj
-        resp = client.delete(f"/employees/{raj['id']}", headers=admin_headers)
+        resp = client.delete(f"/api/v1/employees/{raj['id']}", headers=admin_headers)
         assert resp.status_code == 204
 
         # FCM device must be gone
@@ -181,7 +181,7 @@ class TestSoftDeleteClearsFcmDevices:
         self._register_token(client, {**raj_headers, **MOBILE_APP}, "fake-fcm-token-tablet")
         assert self._device_count(raj["id"]) == 2
 
-        client.delete(f"/employees/{raj['id']}", headers=admin_headers)
+        client.delete(f"/api/v1/employees/{raj['id']}", headers=admin_headers)
 
         assert self._device_count(raj["id"]) == 0
 
@@ -191,8 +191,8 @@ class TestSoftDeleteClearsFcmDevices:
         admin_headers, _ = login("admin")
         raj_headers, raj = login("raj")
 
-        client.delete(f"/employees/{raj['id']}", headers=admin_headers)
+        client.delete(f"/api/v1/employees/{raj['id']}", headers=admin_headers)
 
         # Using raj's still-valid JWT must now return 401
-        resp = client.get(f"/employees/{raj['id']}", headers={**raj_headers, **MOBILE_APP})
+        resp = client.get(f"/api/v1/employees/{raj['id']}", headers={**raj_headers, **MOBILE_APP})
         assert resp.status_code == 401, resp.text

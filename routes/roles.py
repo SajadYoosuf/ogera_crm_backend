@@ -56,6 +56,16 @@ def _get_role_or_404(db: Session, role_id: int) -> Role:
     return role
 
 
+def _ensure_manager_may_touch(actor: Employee, role: Role) -> None:
+    """A manager may not change the admin or manager roles. Only admin may."""
+    if _viewer_slug_of(actor) == "manager" and role.slug in ("admin", "manager"):
+        raise HTTPException(status_code=403, detail="Only admin can change the admin or manager roles")
+
+
+def _viewer_slug_of(actor: Employee) -> str | None:
+    return getattr(actor, "_role_slug", None)
+
+
 def _name_taken(db: Session, name: str, exclude_id: int | None = None) -> bool:
     q = db.query(Role.id).filter(func.lower(Role.name) == name.lower())
     if exclude_id is not None:
@@ -130,10 +140,11 @@ def update_role(
     role_id: int,
     body: RoleUpdate,
     db: Session = Depends(get_tenant_db),
-    _: Employee = Depends(manage_roles),
+    actor: Employee = Depends(manage_roles),
 ):
     """Edits a role's name or description, or turns it on or off (admin only). The slug never changes."""
     role = _get_role_or_404(db, role_id)
+    _ensure_manager_may_touch(actor, role)
     data = body.model_dump(exclude_unset=True)
     for field in ("name", "is_active", "see_all_records", "permissions"):
         if field in data and data[field] is None:
@@ -159,10 +170,11 @@ def update_role(
 def delete_role(
     role_id: int,
     db: Session = Depends(get_tenant_db),
-    _: Employee = Depends(manage_roles),
+    actor: Employee = Depends(manage_roles),
 ):
     """Deletes a custom role that no employee uses (admin only). For a role that is in use, deactivate it instead."""
     role = _get_role_or_404(db, role_id)
+    _ensure_manager_may_touch(actor, role)
     if role.is_system:
         raise HTTPException(status_code=400, detail="System roles cannot be deleted")
     # Count soft-deleted employees too: they still reference the role.

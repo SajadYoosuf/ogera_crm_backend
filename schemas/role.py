@@ -1,5 +1,5 @@
 import datetime
-from typing import Annotated
+from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -56,7 +56,7 @@ class RoleResponse(BaseModel):
     is_system: bool
     is_active: bool
     see_all_records: bool = False
-    permissions: dict[str, str] = Field(default_factory=dict)
+    permissions: dict[str, Any] = Field(default_factory=dict)
     employee_count: int = 0
     created_at: datetime.datetime
     updated_at: datetime.datetime

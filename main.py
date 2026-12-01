@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from config import CORS_ORIGINS, UPLOAD_DIR
@@ -164,6 +164,32 @@ async def db_operational_error_handler(request: Request, exc: OperationalError):
     return JSONResponse(
         status_code=503,
         content={"detail": "Database unavailable, please retry in a moment"},
+    )
+
+
+@app.exception_handler(IntegrityError)
+async def db_integrity_error_handler(request: Request, exc: IntegrityError):
+    """
+    A write broke a database rule (unique value taken, a row still linked elsewhere, a missing
+    foreign key). Return 409 with a plain message. The raw SQL error is logged, not returned.
+    """
+    logger.warning("Integrity error on %s %s: %s", request.method, request.url.path, exc.orig)
+    return JSONResponse(
+        status_code=409,
+        content={"detail": "This change conflicts with existing data. Check for duplicates or linked records."},
+    )
+
+
+@app.exception_handler(SQLAlchemyError)
+async def db_error_handler(request: Request, exc: SQLAlchemyError):
+    """
+    Any other database failure that no route handled (a commit that failed, a bad query).
+    Logged with the traceback, answered with a generic 503. Nothing from SQL reaches the client.
+    """
+    logger.exception("Unhandled database error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database error, please retry in a moment."},
     )
 
 

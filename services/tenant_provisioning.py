@@ -26,6 +26,7 @@ from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlmodel import Session, SQLModel
 
 import settings_catalog
+
 from auth import get_password_hash
 from database import DATABASE_URL, _validate_schema_name, engine
 from models import Employee, EmployeeLookup, LeadSource, LeadStatus, Role, Tenant, TenantProfile
@@ -42,17 +43,19 @@ _NO_ACCESS = {m: "" for m in _ADMIN_MODULES}
 # Roles that can never be deleted or deactivated. Enforced in routes/roles.py.
 PROTECTED_ROLE_SLUGS = frozenset({"admin", "manager"})
 
-# Roles every company starts with. admin and manager are the head-office roles the code relies on.
-# sales_executive and tele_caller are the default staff roles the code relies on too (the
-# new-employee default, the dashboards). Any other role a company needs is created in Settings → Roles.
-# Permissions match the Ventino production roles.
+# Minimal starting roles. Nothing here is copied from another company.
+#   admin     — has every permission implicitly (services/permissions.can), so its row stores none.
+#   manager   — head role; starts with crud on the core modules and every manager-grantable feature.
+#   sales_executive, tele_caller — staff roles with narrow lead/contact access.
+# Everything else (what each role may do, feature switches, new roles) is changed in Settings.
+# Each tuple is (name, crud permissions, see_all_records). Feature switches are set below.
 STANDARD_ROLES: dict[str, tuple[str, dict, bool]] = {
-    "admin": ("Admin", {m: "crud" for m in _ADMIN_MODULES}, True),
-    "manager": ("Manager", {**_NO_ACCESS, "leads": "crud", "contacts": "crud", "employees": "crud",
-                            "settings": "r", "integrations": "ru", "whatsapp_settings": "crud"}, True),
+    "admin": ("Admin", {}, True),
+    "manager": ("Manager", {}, True),
     "sales_executive": ("Sales Executive", {**_NO_ACCESS, "leads": "cru", "contacts": "cru"}, False),
     "tele_caller": ("Tele Caller", {**_NO_ACCESS, "leads": "cr", "contacts": "r"}, False),
 }
+
 
 # Lead sources every company starts with (name, slug). slug "field_visit" is locked in settings_catalog.
 STANDARD_LEAD_SOURCES: list[tuple[str, str]] = [
@@ -114,7 +117,9 @@ def _ensure_free(db: Session, name: str, schema: str, owner_email: str) -> None:
 def _seed_roles(db: Session) -> None:
     for slug, (label, permissions, see_all) in STANDARD_ROLES.items():
         if db.scalar(select(Role.id).where(Role.slug == slug)) is None:
-            db.add(Role(slug=slug, name=label, permissions=permissions, see_all_records=see_all,
+            db.add(Role(slug=slug, name=label,
+                        permissions=permissions,
+                        see_all_records=see_all,
                         is_system=1 if slug in PROTECTED_ROLE_SLUGS else 0))
     db.flush()
 

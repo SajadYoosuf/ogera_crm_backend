@@ -5,6 +5,7 @@ from auth import get_password_hash
 from models import Employee, LeadSource, EmployeeLookup, Tenant
 from models.contact_field_definition import ContactFieldDefinition
 
+
 PASSWORD = "Passw0rd!"
 
 # Header the mobile app sends. Sales executives may only sign in from the mobile app, so tests sign in with it.
@@ -56,11 +57,10 @@ def seed(db) -> None:
     # Production gets these from scripts/migrations/002 and 003: admin has every module,
     # manager is a head role (sees all records) with WhatsApp integrations read and update.
     # Without them, every permission-checked route answers 403, admin included.
+    # Admin stores no permissions: services/permissions.can() gives admin every permission.
     for slug, perms, see_all in (
-        ("admin", {m: "crud" for m in ("leads", "contacts", "employees", "settings", "team",
-                                        "integrations", "lead_statuses", "company")}, True),
-        ("manager", {"leads": "crud", "contacts": "crud", "employees": "crud", "settings": "r",
-                     "team": "", "integrations": "ru", "lead_statuses": "", "company": ""}, True),
+        ("admin", {}, True),
+        ("manager", {}, True),
     ):
         role = db.scalar(select(Role).where(Role.slug == slug))
         if role is not None:

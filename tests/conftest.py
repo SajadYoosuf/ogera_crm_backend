@@ -76,7 +76,7 @@ def login(client):
     """login("anu") -> (Authorization headers, employee json)."""
 
     def _login(key: str):
-        response = client.post("/auth/login", json={"email": email_of(key), "password": PASSWORD}, headers=MOBILE_APP)
+        response = client.post("/api/v1/auth/login", json={"email": email_of(key), "password": PASSWORD}, headers=MOBILE_APP)
         assert response.status_code == 200, response.text
         body = response.json()
         return {"Authorization": f"Bearer {body['access_token']}"}, body["employee"]
