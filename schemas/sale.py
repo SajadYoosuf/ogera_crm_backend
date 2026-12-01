@@ -1,9 +1,10 @@
 """Response shapes for the sales register (GET /sales). Money is sent as a 2-place decimal string."""
 
 import datetime
+from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class SaleCustomer(BaseModel):
@@ -41,3 +42,74 @@ class SaleListResponse(BaseModel):
     total: int
     page: int
     limit: int
+
+
+# ── New sale (POST /sales) and customer lookup ───────────────────────────────
+
+class SaleLineIn(BaseModel):
+    # Catalogue line when product_id is set (name is then taken from the product). Free text otherwise.
+    product_id: int | None = Field(None, ge=1)
+    name: str | None = Field(None, max_length=120)
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    unit_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    discount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+    # Required by the service when unit_price differs from the catalogue price.
+    price_override_reason: str | None = Field(None, max_length=200)
+
+
+class SalePaymentIn(BaseModel):
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    method: Literal["cash", "upi", "card", "bank", "other"]
+    other_note: str | None = Field(None, max_length=120)
+    reference: str | None = Field(None, max_length=120)
+
+
+class SaleCreate(BaseModel):
+    phone: str = Field(min_length=7, max_length=20)
+    # Required only when the phone matches no customer or open lead.
+    name: str | None = Field(None, max_length=150)
+    contact_id: int | None = Field(None, ge=1)
+    lead_id: int | None = Field(None, ge=1)
+    branch_id: int = Field(ge=1)
+    source: Literal["pipeline", "direct"]
+    items: list[SaleLineIn] = Field(max_length=50)
+    payments: list[SalePaymentIn] = Field(default_factory=list, max_length=20)
+    # Manager and admin only.
+    sold_at: datetime.datetime | None = None
+    notes: str | None = Field(None, max_length=2000)
+    idempotency_key: str = Field(min_length=8, max_length=64)
+
+
+class SaleMoney(BaseModel):
+    total_amount: str
+    paid_amount: str
+    balance_due: str
+    payment_status: Literal["unpaid", "partial", "paid"]
+
+
+class SaleCreateResponse(SaleMoney):
+    id: int
+    sale_no: str
+    contact_id: int
+    lead_id: int | None
+    branch_id: int
+    source: Literal["pipeline", "direct"]
+    order_status: Literal["placed", "confirmed", "delivered", "cancelled"]
+    sold_at: datetime.datetime
+    # contact = existing customer, lead = open lead converted, new = new customer created
+    customer_match: Literal["contact", "lead", "new"]
+    # True when the idempotency key had already created this sale (nothing new was written).
+    replayed: bool
+
+
+class CustomerLookupResponse(BaseModel):
+    # contact: customer card (live or deleted). lead: open lead card. Both are None for status "none".
+    status: Literal["none", "contact", "lead", "deleted_contact"]
+    contact: dict | None = None
+    lead: dict | None = None
+
+
+class CustomerRestoreResponse(BaseModel):
+    id: int
+    name: str | None
+    phone: str

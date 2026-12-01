@@ -1,18 +1,31 @@
-"""Sales register API. Read-only so far: the list (GET /sales). Create and detail come in later sections.
+"""Sales API: the register list (GET /sales), the new-sale form (customer lookup, create, restore a customer).
 
 Access: any signed-in employee. Which sales they see is decided in services/sales_access.py.
+Customer rules are in services/customer_resolution.py; the create transaction is in services/sale_create_service.py.
 """
 
 import datetime
+import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from auth import get_current_user, get_tenant_db
 from models import Employee
-from schemas.sale import SaleListResponse
+from schemas.sale import (
+    CustomerLookupResponse,
+    CustomerRestoreResponse,
+    SaleCreate,
+    SaleCreateResponse,
+    SaleListResponse,
+)
+from services.customer_resolution import lookup_customer, normalise_phone_key, restore_customer
+from services.sale_create_service import create_sale, sale_money_summary
 from services.sale_service import list_sales
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/sales", tags=["sales"])
 
@@ -52,3 +65,68 @@ def get_sales(
         limit=limit,
     )
     return SaleListResponse(items=rows, total=total, page=page, limit=limit)
+
+
+@router.get("/customer-lookup", response_model=CustomerLookupResponse, summary="What does this phone number belong to?")
+def get_customer_lookup(
+    phone: str = Query(..., min_length=3, max_length=30),
+    current_user: Employee = Depends(get_current_user),
+    db: Session = Depends(get_tenant_db),
+):
+    try:
+        return lookup_customer(db, phone)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Enter a valid phone number, 7 to 15 digits.")
+
+
+@router.post("", response_model=SaleCreateResponse, status_code=201, summary="Create a sale")
+def post_sale(
+    body: SaleCreate,
+    current_user: Employee = Depends(get_current_user),
+    db: Session = Depends(get_tenant_db),
+):
+    try:
+        normalise_phone_key(body.phone)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Enter a valid phone number, 7 to 15 digits.")
+    try:
+        sale, match, replayed = create_sale(db, current_user, body)
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("create sale — database error: %s", exc)
+        raise HTTPException(status_code=503, detail="Server unavailable, please retry in a moment.")
+    return SaleCreateResponse(
+        id=sale.id,
+        sale_no=sale.sale_no,
+        contact_id=sale.contact_id,
+        lead_id=sale.lead_id,
+        branch_id=sale.branch_id,
+        source=sale.source,
+        order_status=sale.order_status,
+        sold_at=sale.sold_at,
+        customer_match=match,
+        replayed=replayed,
+        **sale_money_summary(db, sale),
+    )
+
+
+@router.post("/customers/{contact_id}/restore", response_model=CustomerRestoreResponse, summary="Restore a deleted customer")
+def post_restore_customer(
+    contact_id: int,
+    current_user: Employee = Depends(get_current_user),
+    db: Session = Depends(get_tenant_db),
+):
+    try:
+        contact = restore_customer(db, current_user, contact_id)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("restore customer — database error: %s", exc)
+        raise HTTPException(status_code=503, detail="Server unavailable, please retry in a moment.")
+    return CustomerRestoreResponse(id=contact.id, name=contact.name, phone=contact.phone)

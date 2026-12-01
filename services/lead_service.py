@@ -592,6 +592,11 @@ def convert_lead(db: Session, lead_id: int, current_user_id: int) -> dict:
       3. Otherwise create a new Contact row from the lead's data.
       4. Update the lead: status="converted", contact_id, converted_at.
 
+    TRANSACTION:
+      This function does NOT commit. It flushes, so the caller can add more rows and commit
+      (or roll back) once. The HTTP route commits; services/customer_resolution.py relies on this
+      to convert a lead inside the same transaction as a sale.
+
     WHAT IS CREATED:
       A new Contact row with:
         - name = "{first_name} {last_name}"
@@ -648,7 +653,6 @@ def convert_lead(db: Session, lead_id: int, current_user_id: int) -> dict:
         try:
             db.flush()   # get new_contact.id before the commit
         except SQLAlchemyError as exc:
-            db.rollback()
             logger.error("convert_lead — flush failed: %s", exc)
             raise HTTPException(503, detail="Could not save. Please try again.")
         contact_id = new_contact.id
@@ -662,11 +666,11 @@ def convert_lead(db: Session, lead_id: int, current_user_id: int) -> dict:
         lead.contact_id = contact_id
     from services.record_log_service import add_log
     add_log(db, "lead", lead.id, "converted", current_user_id, old_status, contact_id)
+    # No commit: the caller owns the transaction. Flush so the ids are final for the caller.
     try:
-        db.commit()
+        db.flush()
     except SQLAlchemyError as exc:
-        db.rollback()
-        logger.error("convert_lead — commit failed: %s", exc)
+        logger.error("convert_lead — flush failed: %s", exc)
         raise HTTPException(503, detail="Could not save. Please try again.")
     return {"lead_id": lead.id, "contact_id": contact_id, "created": created}
 

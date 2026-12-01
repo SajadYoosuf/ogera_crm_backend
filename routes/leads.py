@@ -553,6 +553,12 @@ def convert_lead(lead_id: int, current_user: Employee = Depends(get_current_user
             lead = lead_svc.get_lead(db, lead_id)
             ensure_can_work_lead(current_user, lead)
             result = lead_svc.convert_lead(db, lead_id, current_user.id)
+            try:
+                db.commit()
+            except SQLAlchemyError as exc:
+                db.rollback()
+                logger.error("convert_lead — commit failed: %s", exc)
+                raise HTTPException(503, detail="Could not save. Please try again.")
             return result
     except OperationalError as exc:
         logger.error("convert_lead — DB error: %s", exc)
