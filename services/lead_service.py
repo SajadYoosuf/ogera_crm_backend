@@ -104,8 +104,15 @@ def check_duplicate(
     if existing_lead:
         return existing_lead, None
 
-    # Contact dedup skipped — contacts table not migrated yet.
-    # Restore this check when the contacts module is built.
+    # Same tenant schema, so a phone that is already a live contact is also a duplicate.
+    if phone_key_val:
+        existing_contact = db.scalar(
+            select(Contact)
+            .where(Contact.phone_key == phone_key_val, Contact.deleted_at.is_(None))
+            .limit(1)
+        )
+        if existing_contact:
+            return None, existing_contact
     return None, None
 
 
@@ -751,24 +758,39 @@ def get_lead_stats(db: Session) -> dict:
 
 # ── Bulk assign ───────────────────────────────────────────────────────────────
 
-def bulk_assign_leads(db: Session, assignments: list[dict]) -> int:
+def bulk_assign_leads(db: Session, assignments: list[dict], actor_id: int | None = None) -> int:
     """
     Assign batches of unassigned leads to employees by source.
 
     HOW IT WORKS:
-      For each rule {source_id, assigned_to, count}:
-        1. Find the N oldest unassigned leads from that source (or any source if
-           source_id is None), ordered by created_at ASC so the earliest enquiries
-           get picked up first.
-        2. UPDATE their assigned_to to the given employee id.
+      1. Every target employee must exist, be active and not deleted. Otherwise 422 and
+         nothing is changed.
+      2. For each rule {source_id, assigned_to, count}: take the N oldest unassigned
+         leads from that source (or any source if source_id is None) and set assigned_to.
+      3. Each assigned lead gets an "assigned" row in record_logs (the timeline).
+      4. Each target employee who received leads (and is not the actor) gets one
+         notification saying how many leads were assigned to them.
 
-    Returns total number of rows updated across all rules.
+    Returns total number of leads assigned across all rules.
 
     WHY ORDER BY created_at ASC?
         Fairness — leads that have been waiting longest get assigned first.
-        This is consistent with how most CRMs prioritise assignment queues.
     """
+    from services.notification_service import create_notification
+    from services.record_log_service import add_log
+
+    targets = {rule["assigned_to"] for rule in assignments}
+    found = set(db.scalars(
+        select(Employee.id).where(
+            Employee.id.in_(targets), Employee.is_active == 1, Employee.deleted_at.is_(None),
+        )
+    ).all())
+    missing = sorted(targets - found)
+    if missing:
+        raise HTTPException(status_code=422, detail=f"Employee {missing[0]} does not exist or is inactive")
+
     total_assigned = 0
+    received: dict[int, int] = {}  # employee id -> leads assigned in this request
 
     for rule in assignments:
         source_id = rule.get("source_id")
@@ -796,7 +818,18 @@ def bulk_assign_leads(db: Session, assignments: list[dict]) -> int:
                 updated_at=datetime.datetime.now(_tz.utc),
             )
         )
+        for lead_id in lead_ids:
+            add_log(db, "lead", lead_id, "assigned", actor_id, None, assigned_to)
         total_assigned += len(lead_ids)
+        received[assigned_to] = received.get(assigned_to, 0) + len(lead_ids)
+
+    for employee_id, n in received.items():
+        if employee_id == actor_id:
+            continue
+        create_notification(
+            db, employee_id, "lead_assigned", "Leads assigned to you",
+            f"{n} lead{'s' if n != 1 else ''} {'were' if n != 1 else 'was'} assigned to you.",
+        )
 
     try:
         db.commit()

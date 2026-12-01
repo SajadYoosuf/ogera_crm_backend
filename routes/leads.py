@@ -49,8 +49,16 @@ from schemas.lead import (
     WhatsAppSendResponse,
 )
 import services.lead_service as lead_svc
-from services.lead_access import is_head, ensure_can_work_lead, ensure_is_head
+from services.lead_access import is_head, ensure_can_work_lead, ensure_is_head, open_task_lead_ids_for, require_head
+
 from services.whatsapp_service import send_whatsapp_template
+from pydantic import BaseModel, Field
+from sqlalchemy import or_
+
+
+class SendWhatsAppRequest(BaseModel):
+    """The approved Meta template to send. Templates are managed in Settings, not hardcoded here."""
+    template_name: str = Field(min_length=1, max_length=120)
 
 logger = logging.getLogger(__name__)
 
@@ -139,12 +147,12 @@ def import_analyze(
     file: UploadFile = File(...),
     default_source_id: int | None = Form(None),
     mapping: str | None = Form(None),
-    current_user: Employee = Depends(get_current_user),
+    current_user: Employee = Depends(require_head),
 ):
-    ensure_is_head(current_user, "import leads")
     """
     Read an uploaded CSV/XLSX, validate every row, and return a preview
     WITHOUT writing anything to the database. See lead_import.analyze().
+    Needs the "Import leads" feature switch (admin always has it).
 
     FORM FIELDS:
         file              — .csv or .xlsx upload
@@ -232,11 +240,11 @@ def import_commit(
     mapping: str = Form(...),
     assign_mode: str = Form("unassigned"),
     assigned_to: int | None = Form(None),
-    current_user: Employee = Depends(get_current_user),
+    current_user: Employee = Depends(require_head),
 ):
     """
     Re-analyze the same file (so the preview and the actual import always
-    agree) and write every ready/warning row as a new lead.
+    agree) and write every ready/warning row as a new lead. Needs the "Import leads" switch.
 
     FORM FIELDS:
         file              — same .csv or .xlsx as analyze
@@ -245,7 +253,6 @@ def import_commit(
         assign_mode       — "auto" | "unassigned" | "specific"
         assigned_to       — employee id, required when assign_mode="specific"
     """
-    ensure_is_head(current_user, "import leads")
     if assign_mode not in ("auto", "unassigned", "specific"):
         raise HTTPException(status_code=422, detail="assign_mode must be 'auto', 'unassigned' or 'specific'")
     if assign_mode == "specific" and assigned_to is None:
@@ -266,6 +273,10 @@ def import_commit(
     schema = current_user._tenant_schema
     try:
         with get_session_for_schema(schema) as db:
+            if assign_mode == "specific" and not db.query(Employee.id).filter(
+                Employee.id == assigned_to, Employee.is_active == 1, Employee.deleted_at.is_(None),
+            ).first():
+                raise HTTPException(status_code=422, detail="The employee to assign to does not exist or is inactive")
             options = lead_import.Options(default_source_id=default_source_id)
             results = lead_import.analyze(db, rows, 0, col_map, options)
             result = lead_import.run_import(
@@ -289,13 +300,21 @@ def export_leads(
     date_from: datetime.date | None = Query(None),
     date_to: datetime.date | None = Query(None),
     search: str | None = Query(None),
-    current_user: Employee = Depends(get_current_user),
+    current_user: Employee = Depends(require_head),
 ):
-    """Downloads the leads matching the list filters as CSV or Excel — same filters as GET /leads."""
+    """
+    Downloads the leads matching the list filters as CSV or Excel — same filters as GET /leads.
+    Needs the "Export leads" switch. Heads export every lead; other roles only the leads they can see.
+    """
     schema = current_user._tenant_schema
     try:
         with get_session_for_schema(schema) as db:
             q = db.query(Lead).options(joinedload(Lead.creator), joinedload(Lead.branch)).filter(Lead.deleted_at.is_(None))
+            if not is_head(current_user):
+                q = q.filter(or_(
+                    Lead.assigned_to == current_user.id,
+                    Lead.id.in_(open_task_lead_ids_for(current_user.id)),
+                ))
             if status:
                 q = q.filter(Lead.status == status)
             if source_id:
@@ -308,7 +327,6 @@ def export_leads(
                 q = q.filter(Lead.created_at < ist_day_start_utc(date_to + datetime.timedelta(days=1)))
             if search:
                 term = f"%{search}%"
-                from sqlalchemy import or_
                 q = q.filter(or_(Lead.first_name.ilike(term), Lead.last_name.ilike(term), Lead.phone.ilike(term)))
 
             total = q.count()
@@ -542,20 +560,24 @@ def convert_lead(lead_id: int, current_user: Employee = Depends(get_current_user
 
 
 @router.post("/{lead_id}/send-whatsapp", response_model=WhatsAppSendResponse, summary="Manually send WhatsApp message")
-def send_whatsapp(lead_id: int, current_user: Employee = Depends(get_current_user)):
+def send_whatsapp(
+    lead_id: int,
+    body: SendWhatsAppRequest,
+    current_user: Employee = Depends(get_current_user),
+):
     """
-    Manually trigger the WhatsApp welcome template for a lead.
-
-    Useful when the automatic send failed (e.g. the API was temporarily down)
-    or when a staff member wants to re-send after updating the phone number.
+    Send an approved WhatsApp template to a lead. Needs the "Send WhatsApp" switch, and the
+    caller must be able to work on the lead (its assignee, a head, or someone with an open follow-up).
+    The template name comes from the request, so nothing is hardcoded on the server.
     """
     schema = current_user._tenant_schema
     try:
         with get_session_for_schema(schema) as db:
             lead = lead_svc.get_lead(db, lead_id)
+            ensure_can_work_lead(current_user, lead)
             if not lead.phone:
                 raise HTTPException(status_code=400, detail="Lead has no phone number")
-            sent = send_whatsapp_template(lead.phone, "welcome_lead", [lead.first_name])
+            sent = send_whatsapp_template(lead.phone, body.template_name, [lead.first_name])
             if sent:
                 lead.whatsapp_sent = True
                 lead.whatsapp_sent_at = datetime.datetime.now(_tz.utc)
@@ -574,7 +596,7 @@ def send_whatsapp(lead_id: int, current_user: Employee = Depends(get_current_use
 @router.post("/bulk-assign", response_model=BulkAssignResponse, summary="Bulk assign unassigned leads by source")
 def bulk_assign_leads(
     body: BulkAssignRequest,
-    current_user: Employee = Depends(get_current_user),
+    current_user: Employee = Depends(require_head),
 ):
     """
     Assign batches of unassigned leads to employees.
@@ -596,7 +618,9 @@ def bulk_assign_leads(
     schema = current_user._tenant_schema
     try:
         with get_session_for_schema(schema) as db:
-            assigned = lead_svc.bulk_assign_leads(db, [r.model_dump() for r in body.assignments])
+            assigned = lead_svc.bulk_assign_leads(
+                db, [r.model_dump() for r in body.assignments], actor_id=current_user.id,
+            )
     except OperationalError as exc:
         logger.error("bulk_assign_leads — DB error: %s", exc)
         raise HTTPException(503, detail="Server unavailable, please retry in a moment.")

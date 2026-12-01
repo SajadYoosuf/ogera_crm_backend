@@ -45,6 +45,7 @@ from models.lead import Lead
 from models.lead_source import LeadSource
 from phone_utils import phone_key as compute_phone_key
 from services.lead_service import auto_assign
+from services.record_log_service import add_log
 
 HEADER_SCAN_ROWS = 10
 
@@ -316,6 +317,8 @@ def run_import(
             **({"created_at": d["created_at"]} if d.get("created_at") else {}),
         )
         db.add(lead)
+        db.flush()  # the id is needed for the timeline row
+        add_log(db, "lead", lead.id, "created", created_by, None, "import")
         created += 1
 
     db.commit()
