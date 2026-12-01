@@ -35,7 +35,9 @@ from schemas.product import (
 )
 from services.lead_access import ensure_can_log_on_contact
 from services.product_service import effective_unit_price, validate_quantity
+from schemas.sale import SalePrefillItem, SalePrefillResponse
 from services.record_log_service import add_log
+from services.sale_pending_service import has_won_log
 
 router = APIRouter(
     prefix="/contacts",
@@ -206,3 +208,42 @@ def detach_product(
     db.delete(row)
     db.commit()
     return Response(status_code=204)
+
+
+@router.get(
+    "/{contact_id}/sale-prefill",
+    response_model=SalePrefillResponse,
+    summary="Items to prefill a new sale from this contact's products",
+)
+def get_sale_prefill(contact_id: int, db: Session = Depends(get_tenant_db)):
+    """
+    BE-24. The contact's product lines with current list and offer prices. Creates nothing.
+    Reading follows contact visibility, like the product list above.
+    """
+    contact = get_live_contact(db, contact_id)
+    pairs = db.execute(
+        select(ContactProduct, Product)
+        .join(Product, Product.id == ContactProduct.product_id)
+        .where(ContactProduct.contact_id == contact_id)
+        .order_by(ContactProduct.added_at, ContactProduct.id)
+    ).all()
+    items = [
+        SalePrefillItem(
+            product_id=product.id,
+            product_name=product.name,
+            product_is_active=product.is_active,
+            quantity=row.quantity,
+            notes=row.notes,
+            list_price=product.price,
+            offer_price=product.offer_price,
+            unit_price=effective_unit_price(product.price, product.offer_price),
+        )
+        for row, product in pairs
+    ]
+    return SalePrefillResponse(
+        contact_id=contact.id,
+        name=contact.name,
+        phone=contact.phone,
+        items=items,
+        has_won=has_won_log(db, contact.id),
+    )

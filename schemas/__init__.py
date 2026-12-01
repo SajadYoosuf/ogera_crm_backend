@@ -52,6 +52,7 @@ from .contact import (
     ContactBulkAssignRequest,
     ContactBulkAssignResponse,
     ContactStatsResponse,
+    ContactStageMoveResponse,
     ContactStageResponse,
     ContactStageSet,
 )

@@ -58,12 +58,14 @@ from models import Contact, ConsumerProfile, Employee, LeadSource, PartnerProfil
 from models.contact_product import ContactProduct
 from models.lead_stage import LeadStage
 from models.pipeline_stage import PipelineStage
+from services.sale_pending_service import won_pending_map
 from models.record_log import RecordLog
 from schemas import (
     ContactCreate,
     ContactListItem,
     ContactListResponse,
     ContactResponse,
+    ContactStageMoveResponse,
     ContactStageResponse,
     ContactStageSet,
     ContactType,
@@ -358,6 +360,8 @@ def list_contacts(
     # 3. Build the response list
     stages = _current_stages(db, [contact.id for contact in rows])
     product_totals = _product_totals(db, [contact.id for contact in rows])
+    # DB-14: "Sale pending" only for contacts whose latest won row has no sale after it.
+    pending_sale = won_pending_map(db, [contact.id for contact in rows])
     items = []
     for contact in rows:
         item = ContactListItem.model_validate(
@@ -383,6 +387,7 @@ def list_contacts(
                 "created_by_branch": contact.branch.code if contact.branch else None,
                 "products_count": product_totals.get(contact.id, (0, Decimal("0")))[0],
                 "products_total": product_totals.get(contact.id, (0, Decimal("0")))[1],
+                "sale_pending": pending_sale.get(contact.id, False),
                 "created_at": contact.created_at,
             },
             from_attributes=True,
@@ -1188,7 +1193,7 @@ def get_contact_stage(
     )
 
 
-@router.post("/{contact_id}/stage", response_model=ContactStageResponse, status_code=201, summary="Move contact to a stage")
+@router.post("/{contact_id}/stage", response_model=ContactStageMoveResponse, status_code=201, summary="Move contact to a stage")
 def set_contact_stage(
     contact_id: int,
     body: ContactStageSet,
@@ -1231,12 +1236,15 @@ def set_contact_stage(
     add_log(db, "contact", contact_id, "stage_changed", current_user.id, old_slug, stage.slug)
     db.commit()
     db.refresh(row)
-    return ContactStageResponse(
+    # BE-23: moving to `won` asks the frontend to offer a sale. Nothing is created here.
+    return ContactStageMoveResponse(
         stage_id=stage.id,
         stage_slug=stage.slug,
         stage_name=stage.name,
         contact_type=stage.contact_type,
         changed_at=row.changed_at,
+        contact_id=contact_id,
+        sale_prompt=stage.slug == "won",
     )
 
 

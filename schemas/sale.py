@@ -187,3 +187,27 @@ class SaleStatusChange(BaseModel):
 
 class SaleItemsReplace(BaseModel):
     items: list[SaleLineIn] = Field(min_length=1, max_length=50)
+
+
+# ── Sale prefill from the pipeline (BE-24) ────────────────────────────────────
+
+class SalePrefillItem(BaseModel):
+    product_id: int
+    product_name: str
+    product_is_active: bool
+    quantity: Decimal
+    # Notes on the contact's product line; the new-sale form carries them into the sale notes.
+    notes: str | None = None
+    list_price: Decimal
+    offer_price: Decimal | None
+    # The price the contact is quoted now: offer price if set, otherwise list price.
+    unit_price: Decimal
+
+
+class SalePrefillResponse(BaseModel):
+    contact_id: int
+    name: str
+    phone: str
+    items: list[SalePrefillItem]
+    # True when the contact has reached Won. The form should still check before saving (BE-25).
+    has_won: bool

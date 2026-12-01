@@ -1,5 +1,5 @@
 import datetime
-from sqlalchemy import BigInteger, Integer, ForeignKey, DateTime, String, Text, func, Index
+from sqlalchemy import BigInteger, Integer, ForeignKey, DateTime, String, Text, func, Index, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
 
@@ -28,5 +28,7 @@ class LeadStage(Base):
 
     __table_args__ = (
         Index("idx_lead_stage_log_contact_id", "contact_id"),
+        # DB-15: newest-first lookup per contact. Also created by migration 004 (idx_lead_stage_log_contact_changed).
+        Index("idx_lead_stage_log_contact_changed", "contact_id", text("changed_at DESC")),
         Index("idx_lead_stage_log_stage_id", "stage_id"),
     )

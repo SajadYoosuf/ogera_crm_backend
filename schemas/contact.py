@@ -254,6 +254,13 @@ class ContactStageResponse(BaseModel):
     changed_at: datetime.datetime | None = None
 
 
+class ContactStageMoveResponse(ContactStageResponse):
+    """Response of POST /contacts/{id}/stage (BE-23)."""
+    contact_id: int
+    # True when the new stage is `won`: the frontend offers to create a sale. Creates nothing.
+    sale_prompt: bool = False
+
+
 class ContactListItem(BaseModel):
     """
     Slim row for GET /contacts — one item in the paginated list.
@@ -294,6 +301,8 @@ class ContactListItem(BaseModel):
     # Products attached to the contact: how many lines, and sum of quantity × unit_price_snapshot.
     products_count: int = 0
     products_total: Decimal = Decimal("0")
+    # DB-14: at `won` with no sale created after that won row. Computed on read, not stored.
+    sale_pending: bool = False
     created_at: datetime.datetime
 
 

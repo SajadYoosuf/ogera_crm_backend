@@ -36,6 +36,7 @@ from models.sale_sequence import SaleSequence
 from services.money import ZERO, line_total, payment_status, sale_totals, sum_money, to_money
 from services.customer_resolution import resolve_customer
 from services.record_log_service import add_log
+from services.sale_pending_service import has_won_log
 from services.sale_service import IST
 from services.sales_access import ensure_can_view_sale, is_sales_head
 
@@ -168,6 +169,16 @@ def create_sale(db: Session, employee: Employee, body) -> tuple[Sale, str, bool]
     sold_at = body.sold_at or now
     if sold_at.tzinfo is None:
         sold_at = sold_at.replace(tzinfo=datetime.timezone.utc)
+
+    # BE-25: a pipeline sale must come from a contact that has reached the Won stage.
+    if body.source == "pipeline":
+        if body.contact_id is None:
+            raise HTTPException(status_code=422, detail="A pipeline sale needs the contact it is for.")
+        if not has_won_log(db, body.contact_id):
+            raise HTTPException(
+                status_code=422,
+                detail="This contact has not reached the Won stage, so a pipeline sale cannot be created.",
+            )
 
     try:
         if not body.items:
