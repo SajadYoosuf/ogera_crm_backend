@@ -19,12 +19,12 @@ from config import PUBLIC_API_URL
 from models.employee import Employee
 from schemas.whatsapp_config import WhatsAppConfigResponse, WhatsAppConfigUpdate, WhatsAppTestResult
 from services import whatsapp_config_service as svc
-from services.permissions import require_permission
+from services.lead_access import require_head
 
 router = APIRouter(prefix="/whatsapp/config", tags=["whatsapp-config"])
 
-view_config = require_permission("integrations", "r")
-manage_config = require_permission("integrations", "u")
+view_config = require_head
+manage_config = require_head
 
 
 def _webhook_url(request: Request) -> str:

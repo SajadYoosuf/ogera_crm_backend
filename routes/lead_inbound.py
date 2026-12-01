@@ -48,6 +48,15 @@ router = APIRouter(prefix="/leads/inbound", tags=["leads-inbound"])
 
 # ── Auth helper ───────────────────────────────────────────────────────────────
 
+def _source_id_for(db, slug: str) -> int | None:
+    """The id of the active lead source with this slug (for example "website"), or None if the company removed it.
+
+    Looked up by slug, not by a fixed number, because each company's lead_sources ids differ.
+    """
+    from models.lead_source import LeadSource
+    return db.scalar(select(LeadSource.id).where(LeadSource.slug == slug, LeadSource.is_active == 1))
+
+
 def _get_schema_for_slug(
     tenant_slug: str,
     api_key: str | None,
@@ -160,7 +169,7 @@ def inbound_website(
                 db=db,
                 schema=schema,
                 first_name=body.first_name,
-                source_id=4,  # Website
+                source_id=_source_id_for(db, "website"),
                 last_name=body.last_name,
                 phone=body.phone,
                 email=body.email,
@@ -244,7 +253,7 @@ def inbound_sheet(
                 db=db,
                 schema=schema,
                 first_name=body.first_name,
-                source_id=3,  # Meta Ads
+                source_id=_source_id_for(db, "meta_ads"),
                 last_name=body.last_name,
                 phone=body.phone,
                 email=body.email,

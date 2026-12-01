@@ -28,7 +28,7 @@ WHY BEST-EFFORT?
 ENVIRONMENT VARIABLES REQUIRED:
   WHATSAPP_ACCESS_TOKEN      — Meta system user or user access token
   WHATSAPP_PHONE_NUMBER_ID   — The WhatsApp phone number ID from your WABA
-  WHATSAPP_WELCOME_TEMPLATE  — Template name (default: welcome_lead)
+  WHATSAPP_WELCOME_TEMPLATE  — Template name for the automatic welcome. Empty (default) = no automatic welcome.
 """
 
 import logging
@@ -46,7 +46,7 @@ WHATSAPP_API_VERSION = "v18.0"
 WHATSAPP_API_URL = f"https://graph.facebook.com/{WHATSAPP_API_VERSION}"
 WHATSAPP_ACCESS_TOKEN = os.getenv("WHATSAPP_ACCESS_TOKEN", "")
 WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
-WHATSAPP_WELCOME_TEMPLATE = os.getenv("WHATSAPP_WELCOME_TEMPLATE", "welcome")
+WHATSAPP_WELCOME_TEMPLATE = os.getenv("WHATSAPP_WELCOME_TEMPLATE", "")  # empty = no automatic welcome
 WHATSAPP_TEMPLATE_LANGUAGE = os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "en_US")
 # Image URL for the header component of the welcome template.
 # The "welcome" template has an image header — this URL is passed to WhatsApp
@@ -82,6 +82,10 @@ def send_lead_welcome(lead_id: int, schema: str) -> None:
         schema  — the tenant's PostgreSQL schema name
     """
     if not WHATSAPP_TEMPLATE_SENDING_ENABLED:
+        return
+
+    if not WHATSAPP_WELCOME_TEMPLATE:
+        # No welcome template configured: nothing is sent automatically. Staff can send an approved template by hand.
         return
 
     if not WHATSAPP_ACCESS_TOKEN or not WHATSAPP_PHONE_NUMBER_ID:
