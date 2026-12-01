@@ -598,7 +598,7 @@ def _newly_assigned(db: Session, employee_id: int, period: Period) -> list[dict]
         select(Lead.id, Lead.created_at).where(*live, Lead.created_at >= period.start, Lead.created_at < period.end)
         .order_by(Lead.created_at.desc()).limit(LIST_LIMIT)
     ):
-        given[lead_id] = created_at
+        given[lead_id] = created_at.replace(tzinfo=None) if created_at is not None and created_at.tzinfo else created_at
     for lead_id, assigned_at in db.execute(
         select(RecordLog.entity_id, func.max(RecordLog.created_at))
         .where(
@@ -610,7 +610,8 @@ def _newly_assigned(db: Session, employee_id: int, period: Period) -> list[dict]
         .group_by(RecordLog.entity_id)
         .order_by(func.max(RecordLog.created_at).desc()).limit(LIST_LIMIT)
     ):
-        given[lead_id] = datetime.datetime.fromisoformat(assigned_at) if isinstance(assigned_at, str) else assigned_at
+        dt = datetime.datetime.fromisoformat(assigned_at) if isinstance(assigned_at, str) else assigned_at
+        given[lead_id] = dt.replace(tzinfo=None) if dt is not None and dt.tzinfo else dt
     if not given:
         return []
     newest = sorted(given, key=lambda i: (given[i], i), reverse=True)[:LIST_LIMIT]
