@@ -28,6 +28,7 @@ VALIDATION:
 """
 
 import datetime
+from decimal import Decimal
 from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 from .enums import ContactType
@@ -290,6 +291,9 @@ class ContactListItem(BaseModel):
     created_by: NameRef | None = None
     # Branch code of the employee who created the contact; None when unknown
     created_by_branch: str | None = None
+    # Products attached to the contact: how many lines, and sum of quantity × unit_price_snapshot.
+    products_count: int = 0
+    products_total: Decimal = Decimal("0")
     created_at: datetime.datetime
 
 
