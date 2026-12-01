@@ -1,0 +1,74 @@
+"""
+Schemas for products and contact-product lines (Phase 5).
+
+Money fields are Decimal with max 12 digits and 2 decimal places, matching Numeric(12, 2).
+The business rules (offer_price <= price, quantity > 0, data checked against field
+definitions) are in services/product_service.py, not here.
+"""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+
+
+class ProductCreate(BaseModel):
+    """Body for POST /products."""
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    price: Money
+    offer_price: Money | None = None
+    sku: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    description: str | None = None
+    is_active: bool = True
+    data: dict = Field(default_factory=dict)
+
+
+class ProductUpdate(BaseModel):
+    """Body for PATCH /products/{id}. Only the fields sent are changed."""
+    name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    price: Money | None = None
+    offer_price: Money | None = None
+    sku: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    description: str | None = None
+    is_active: bool | None = None
+    data: dict | None = None
+
+
+class ProductResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    price: Decimal
+    offer_price: Decimal | None
+    sku: str | None
+    description: str | None
+    is_active: bool
+    data: dict
+    created_by: int | None
+    created_at: datetime | None
+    updated_at: datetime | None
+    updated_by: int | None
+
+
+class ContactProductCreate(BaseModel):
+    """Body for POST /contacts/{id}/products."""
+    product_id: int
+    quantity: Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)] = Decimal("1")
+    notes: str | None = None
+
+
+class ContactProductResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    contact_id: int
+    product_id: int
+    quantity: Decimal
+    notes: str | None
+    unit_price_snapshot: Decimal
+    added_by: int | None
+    added_at: datetime | None

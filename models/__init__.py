@@ -24,6 +24,9 @@ from .dealer_profile import DealerProfile
 from .password_reset import PasswordResetCode
 from .notification import Notification
 from .fcm_device import FcmDevice
+from .product import Product
+from .product_field_definition import ProductFieldDefinition
+from .contact_product import ContactProduct
 
 __all__ = [
     "Lead",
@@ -52,4 +55,7 @@ __all__ = [
     "PasswordResetCode",
     "Notification",
     "FcmDevice",
+    "Product",
+    "ProductFieldDefinition",
+    "ContactProduct",
 ]
