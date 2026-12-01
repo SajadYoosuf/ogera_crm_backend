@@ -62,7 +62,7 @@ def _lead(client, headers, assigned_to, source="website", **extra):
 
 
 def _task(client, headers, record_id, assigned_to, due_at, kind="leads", title="Call back"):
-    r = client.post(f"/{kind}/{record_id}/interactions/task", headers=headers, json={
+    r = client.post(f"/api/v1/{kind}/{record_id}/interactions/task", headers=headers, json={
         "activity_type": "phone_call", "due_at": due_at.isoformat(), "assigned_to": assigned_to, "title": title,
     })
     assert r.status_code == 201, r.text
