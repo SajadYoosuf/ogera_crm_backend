@@ -10,7 +10,7 @@ RULES
 - delete and reassign: heads only
 - assignee on create: heads only (staff auto-assign runs)
 """
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, object_session
 
@@ -18,13 +18,14 @@ from models.interaction import Interaction
 from models.lead import Lead
 from models.employee import Employee
 from models.role import Role
+from auth import get_current_user as _get_current_user
 
 HEAD_ROLES = frozenset({"admin", "manager"})
 
 
 def is_head(employee: Employee) -> bool:
-    """True for admin and manager, who may work on any lead."""
-    return getattr(employee, "_role_slug", None) in HEAD_ROLES
+    """True when the role sees every record (roles.see_all_records; admin always). Visibility only."""
+    return bool(getattr(employee, "_see_all", False))
 
 
 def open_task_lead_ids_for(employee_id: int):
@@ -193,6 +194,16 @@ def ensure_can_assign_followup(employee: Employee, assigned_to: int) -> None:
     raise HTTPException(status_code=403, detail="You can only schedule follow-ups for yourself")
 
 
+def ensure_can_manage_others(employee: Employee, action: str = "perform this action") -> None:
+    """Raise 403 unless the employee is admin or manager.
+
+    Covers acting on another person's record: reassigning, logging or backdating for someone else,
+    deleting interactions, and assigning conversations. Only heads do these.
+    """
+    if is_head(employee):
+        return
+    raise HTTPException(status_code=403, detail=f"Only admin or manager can {action}")
+
 def ensure_is_head(employee: Employee, action: str = "perform this action") -> None:
     """Raise 403 unless the employee is a head."""
     if is_head(employee):
@@ -214,3 +225,8 @@ def head_employee_ids(db: Session) -> list[int]:
             Employee.deleted_at.is_(None),
         )
     ).all())
+
+def require_head(current_user: Employee = Depends(_get_current_user)) -> Employee:
+    """FastAPI dependency: admin and manager only. Staff get 403."""
+    ensure_is_head(current_user)
+    return current_user

@@ -167,7 +167,7 @@ def _create_consumer(client, name="Ravi Kumar", phone="9876543210", district="Ma
     }
     if assigned_to:
         body["assigned_to"] = assigned_to
-    r = client.post("/contacts", json=body)
+    r = client.post("/api/v1/contacts", json=body)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -186,15 +186,15 @@ def _stage_id(slug: str, contact_type: str) -> int:
 
 class TestAuth:
     def test_list_contacts_requires_token(self):
-        r = _anon_client().get("/contacts")
+        r = _anon_client().get("/api/v1/contacts")
         assert r.status_code == 401
 
     def test_create_contact_requires_token(self):
-        r = _anon_client().post("/contacts", json={"name": "X", "phone": "9999999999"})
+        r = _anon_client().post("/api/v1/contacts", json={"name": "X", "phone": "9999999999"})
         assert r.status_code == 401
 
     def test_pipeline_stages_requires_token(self):
-        r = _anon_client().get("/pipeline/stages")
+        r = _anon_client().get("/api/v1/pipeline/stages")
         assert r.status_code == 401
 
 
@@ -205,7 +205,7 @@ class TestAuth:
 class TestContactCRUD:
     def test_create_consumer(self):
         c = _admin()
-        r = c.post("/contacts", json={
+        r = c.post("/api/v1/contacts", json={
             "contact_type": "consumer",
             "name": "Priya Nair",
             "phone": "9100000001",
@@ -219,7 +219,7 @@ class TestContactCRUD:
         assert "id" in data
 
     def test_create_partner(self):
-        r = _admin().post("/contacts", json={
+        r = _admin().post("/api/v1/contacts", json={
             "contact_type": "partner",
             "name": "Suresh Plumber",
             "phone": "9100000002",
@@ -231,7 +231,7 @@ class TestContactCRUD:
         assert r.json()["contact_type"] == "partner"
 
     def test_create_dealer(self):
-        r = _admin().post("/contacts", json={
+        r = _admin().post("/api/v1/contacts", json={
             "contact_type": "dealer",
             "name": "ABC Hardware",
             "phone": "9100000003",
@@ -243,11 +243,11 @@ class TestContactCRUD:
 
     def test_duplicate_phone_rejected(self):
         c = _admin()
-        c.post("/contacts", json={
+        c.post("/api/v1/contacts", json={
             "contact_type": "consumer", "name": "Duplicate A",
             "phone": "9100001111", "district": "Ernakulam", "address": "X",
         })
-        r = c.post("/contacts", json={
+        r = c.post("/api/v1/contacts", json={
             "contact_type": "consumer", "name": "Duplicate B",
             "phone": "9100001111", "district": "Kannur", "address": "Y",
         })
@@ -255,31 +255,31 @@ class TestContactCRUD:
 
     def test_get_contact(self):
         created = _create_consumer(_admin(), phone="9100002001")
-        r = _admin().get(f"/contacts/{created['id']}")
+        r = _admin().get(f"/api/v1/contacts/{created['id']}")
         assert r.status_code == 200
         assert r.json()["id"] == created["id"]
 
     def test_get_nonexistent_contact_404(self):
-        r = _admin().get("/contacts/999999")
+        r = _admin().get("/api/v1/contacts/999999")
         assert r.status_code == 404
 
     def test_update_contact_name(self):
         created = _create_consumer(_admin(), phone="9100002002")
-        r = _admin().put(f"/contacts/{created['id']}", json={"name": "Updated Name"})
+        r = _admin().put(f"/api/v1/contacts/{created['id']}", json={"name": "Updated Name"})
         assert r.status_code == 200
         assert r.json()["name"] == "Updated Name"
 
     def test_soft_delete_contact(self):
         created = _create_consumer(_admin(), phone="9100002003")
         cid = created["id"]
-        r = _admin().delete(f"/contacts/{cid}")
+        r = _admin().delete(f"/api/v1/contacts/{cid}")
         assert r.status_code == 204
         # Deleted contact should not be accessible
-        r2 = _admin().get(f"/contacts/{cid}")
+        r2 = _admin().get(f"/api/v1/contacts/{cid}")
         assert r2.status_code == 404
 
     def test_list_contacts_returns_paged_response(self):
-        r = _admin().get("/contacts?limit=5")
+        r = _admin().get("/api/v1/contacts?limit=5")
         assert r.status_code == 200
         data = r.json()
         assert "items" in data
@@ -287,7 +287,7 @@ class TestContactCRUD:
         assert len(data["items"]) <= 5
 
     def test_type_counts_endpoint(self):
-        r = _admin().get("/contacts/type-counts")
+        r = _admin().get("/api/v1/contacts/type-counts")
         assert r.status_code == 200
         data = r.json()
         assert "all" in data
@@ -304,31 +304,31 @@ class TestContactRBAC:
         # Create a contact assigned to alice (staff)
         created = _create_consumer(_alice(), phone="9200001001", assigned_to=3)
         # Admin (head) can see it
-        r = _admin().get(f"/contacts/{created['id']}")
+        r = _admin().get(f"/api/v1/contacts/{created['id']}")
         assert r.status_code == 200
 
     def test_staff_sees_assigned_contact(self):
         created = _create_consumer(_admin(), phone="9200002001", assigned_to=3)
-        r = _alice().get(f"/contacts/{created['id']}")
+        r = _alice().get(f"/api/v1/contacts/{created['id']}")
         assert r.status_code == 200
 
     def test_staff_cannot_see_unassigned_contact(self):
         # Create a contact assigned to Bob; Alice should not see it
         created = _create_consumer(_admin(), phone="9200003001", assigned_to=4)
-        r = _alice().get(f"/contacts/{created['id']}")
+        r = _alice().get(f"/api/v1/contacts/{created['id']}")
         # 403 or 404 (both acceptable — 403 reveals existence, 404 is safer)
         assert r.status_code in (403, 404)
 
     def test_staff_sees_contact_created_by_them(self):
         # Alice creates a contact; it's created_by=alice even if not assigned
         created = _create_consumer(_alice(), phone="9200004001")
-        r = _alice().get(f"/contacts/{created['id']}")
+        r = _alice().get(f"/api/v1/contacts/{created['id']}")
         assert r.status_code == 200
 
     def test_staff_list_excludes_other_staff_contacts(self):
         # Bob-assigned contact should not appear in Alice's list
         _create_consumer(_admin(), phone="9200005001", assigned_to=4)
-        r = _alice().get("/contacts?limit=100")
+        r = _alice().get("/api/v1/contacts?limit=100")
         assert r.status_code == 200
         ids = [item["id"] for item in r.json()["items"]]
         # Verify none of Alice's list items belong exclusively to Bob
@@ -342,7 +342,7 @@ class TestContactRBAC:
         c = _create_consumer(_admin(), phone="9200006001", assigned_to=4)
         cid = c["id"]
         # Admin schedules a task on that contact and assigns it to Alice
-        r = _admin().post(f"/contacts/{cid}/interactions/task", json={
+        r = _admin().post(f"/api/v1/contacts/{cid}/interactions/task", json={
             "activity_type": "call",
             "title": "Follow up",
             "notes": "Call client",
@@ -351,7 +351,7 @@ class TestContactRBAC:
         })
         assert r.status_code == 201
         # Alice can now see the contact
-        r2 = _alice().get(f"/contacts/{cid}")
+        r2 = _alice().get(f"/api/v1/contacts/{cid}")
         assert r2.status_code == 200
 
 
@@ -361,14 +361,14 @@ class TestContactRBAC:
 
 class TestPipelineStages:
     def test_list_pipeline_stages_consumer(self):
-        r = _admin().get("/pipeline/stages?contact_type=consumer")
+        r = _admin().get("/api/v1/pipeline/stages?contact_type=consumer")
         assert r.status_code == 200
         slugs = [s["slug"] for s in r.json()]
         assert "new_lead" in slugs
         assert "won" in slugs
 
     def test_list_pipeline_stages_partner(self):
-        r = _admin().get("/pipeline/stages?contact_type=partner")
+        r = _admin().get("/api/v1/pipeline/stages?contact_type=partner")
         assert r.status_code == 200
         slugs = [s["slug"] for s in r.json()]
         assert "new_lead" in slugs
@@ -376,31 +376,31 @@ class TestPipelineStages:
 
     def test_get_contact_stage_no_stage(self):
         c = _create_consumer(_admin(), phone="9300001001")
-        r = _admin().get(f"/contacts/{c['id']}/stage")
+        r = _admin().get(f"/api/v1/contacts/{c['id']}/stage")
         # 200 with null/empty OR 404 depending on implementation
         assert r.status_code in (200, 404)
 
     def test_set_and_get_stage(self):
         c = _create_consumer(_admin(), phone="9300002001", assigned_to=3)
         stage_id = _stage_id("interested", "consumer")
-        r = _alice().post(f"/contacts/{c['id']}/stage", json={"stage_id": stage_id})
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/stage", json={"stage_id": stage_id})
         assert r.status_code in (200, 201)
         # Now get stage
-        r2 = _alice().get(f"/contacts/{c['id']}/stage")
+        r2 = _alice().get(f"/api/v1/contacts/{c['id']}/stage")
         assert r2.status_code == 200
         assert r2.json()["stage_slug"] == "interested"
 
     def test_move_to_terminal_stage_requires_loss_reason(self):
         c = _create_consumer(_admin(), phone="9300003001", assigned_to=3)
         lost_id = _stage_id("lost", "consumer")
-        r = _alice().post(f"/contacts/{c['id']}/stage", json={"stage_id": lost_id})
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/stage", json={"stage_id": lost_id})
         # Must reject without loss_reason
         assert r.status_code == 422
 
     def test_move_to_terminal_stage_with_reason(self):
         c = _create_consumer(_admin(), phone="9300004001", assigned_to=3)
         lost_id = _stage_id("lost", "consumer")
-        r = _alice().post(f"/contacts/{c['id']}/stage", json={
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/stage", json={
             "stage_id": lost_id,
             "loss_reason": "price",
             "loss_notes": "Too expensive",
@@ -411,7 +411,7 @@ class TestPipelineStages:
         # Consumer contact must not accept a partner-only stage
         c = _create_consumer(_admin(), phone="9300005001", assigned_to=3)
         partner_stage_id = _stage_id("active", "partner")
-        r = _alice().post(f"/contacts/{c['id']}/stage", json={"stage_id": partner_stage_id})
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/stage", json={"stage_id": partner_stage_id})
         assert r.status_code in (400, 422)
 
 
@@ -425,7 +425,7 @@ class TestContactInteractions:
 
     def test_log_activity(self):
         c = self._setup_contact("9400001001")
-        r = _alice().post(f"/contacts/{c['id']}/interactions/log", json={
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/interactions/log", json={
             "activity_type": "call",
             "notes": "Spoke with client, interested",
             "outcome": "done",
@@ -437,7 +437,7 @@ class TestContactInteractions:
 
     def test_log_requires_notes(self):
         c = self._setup_contact("9400002001")
-        r = _alice().post(f"/contacts/{c['id']}/interactions/log", json={
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/interactions/log", json={
             "activity_type": "call",
             "notes": "",
         })
@@ -445,7 +445,7 @@ class TestContactInteractions:
 
     def test_other_activity_type_requires_custom_label(self):
         c = self._setup_contact("9400002002")
-        r = _alice().post(f"/contacts/{c['id']}/interactions/log", json={
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/interactions/log", json={
             "activity_type": "other",
             "notes": "Some notes",
             # custom_label missing
@@ -454,7 +454,7 @@ class TestContactInteractions:
 
     def test_schedule_task(self):
         c = self._setup_contact("9400003001")
-        r = _alice().post(f"/contacts/{c['id']}/interactions/task", json={
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/interactions/task", json={
             "activity_type": "call",
             "title": "Follow-up call",
             "notes": "Confirm quote",
@@ -468,7 +468,7 @@ class TestContactInteractions:
 
     def test_complete_task(self):
         c = self._setup_contact("9400004001")
-        r = _alice().post(f"/contacts/{c['id']}/interactions/task", json={
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/interactions/task", json={
             "activity_type": "call",
             "title": "Task to complete",
             "notes": "Do the thing",
@@ -477,7 +477,7 @@ class TestContactInteractions:
         })
         assert r.status_code == 201
         iid = r.json()["id"]
-        r2 = _alice().patch(f"/contact-interactions/{iid}", json={
+        r2 = _alice().patch(f"/api/v1/contact-interactions/{iid}", json={
             "status": "completed",
             "outcome": "done",
             "notes": "Done and done",
@@ -488,36 +488,36 @@ class TestContactInteractions:
     def test_list_interactions(self):
         c = self._setup_contact("9400005001")
         # Create a log and a task
-        _alice().post(f"/contacts/{c['id']}/interactions/log", json={
+        _alice().post(f"/api/v1/contacts/{c['id']}/interactions/log", json={
             "activity_type": "call", "notes": "First call"
         })
-        _alice().post(f"/contacts/{c['id']}/interactions/task", json={
+        _alice().post(f"/api/v1/contacts/{c['id']}/interactions/task", json={
             "activity_type": "visit", "title": "Site visit", "notes": "Visit premises",
             "due_at": "2030-07-01T10:00:00Z", "assigned_to": 3,
         })
-        r = _alice().get(f"/contacts/{c['id']}/interactions")
+        r = _alice().get(f"/api/v1/contacts/{c['id']}/interactions")
         assert r.status_code == 200
         items = r.json()
         assert len(items) >= 2
 
     def test_list_interactions_filter_by_kind(self):
         c = self._setup_contact("9400006001")
-        _alice().post(f"/contacts/{c['id']}/interactions/log", json={
+        _alice().post(f"/api/v1/contacts/{c['id']}/interactions/log", json={
             "activity_type": "call", "notes": "Only a log"
         })
-        r = _alice().get(f"/contacts/{c['id']}/interactions?kind=log")
+        r = _alice().get(f"/api/v1/contacts/{c['id']}/interactions?kind=log")
         assert r.status_code == 200
         for item in r.json():
             assert item["kind"] == "log"
 
     def test_reschedule_task(self):
         c = self._setup_contact("9400007001")
-        r = _alice().post(f"/contacts/{c['id']}/interactions/task", json={
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/interactions/task", json={
             "activity_type": "call", "title": "Call", "notes": "X",
             "due_at": "2030-06-01T09:00:00Z", "assigned_to": 3,
         })
         iid = r.json()["id"]
-        r2 = _alice().patch(f"/contacts/{c['id']}/interactions/{iid}/reschedule", json={
+        r2 = _alice().patch(f"/api/v1/contacts/{c['id']}/interactions/{iid}/reschedule", json={
             "due_at": "2030-07-15T10:00:00Z",
             "notes": "Rescheduled because of holiday",
         })
@@ -525,31 +525,31 @@ class TestContactInteractions:
 
     def test_delete_interaction_requires_head(self):
         c = self._setup_contact("9400008001")
-        r = _alice().post(f"/contacts/{c['id']}/interactions/log", json={
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/interactions/log", json={
             "activity_type": "call", "notes": "Will try to delete this"
         })
         iid = r.json()["id"]
         # Staff (Alice) cannot delete
-        r2 = _alice().delete(f"/contacts/{c['id']}/interactions/{iid}")
+        r2 = _alice().delete(f"/api/v1/contacts/{c['id']}/interactions/{iid}")
         assert r2.status_code == 403
         # Head (admin) can delete
-        r3 = _admin().delete(f"/contacts/{c['id']}/interactions/{iid}")
+        r3 = _admin().delete(f"/api/v1/contacts/{c['id']}/interactions/{iid}")
         assert r3.status_code == 204
 
     def test_reassign_task_requires_head(self):
         c = self._setup_contact("9400009001")
-        r = _alice().post(f"/contacts/{c['id']}/interactions/task", json={
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/interactions/task", json={
             "activity_type": "call", "title": "Task", "notes": "X",
             "due_at": "2030-06-01T09:00:00Z", "assigned_to": 3,
         })
         iid = r.json()["id"]
         # Staff cannot reassign
-        r2 = _alice().patch(f"/contacts/{c['id']}/interactions/{iid}/reassign", json={
+        r2 = _alice().patch(f"/api/v1/contacts/{c['id']}/interactions/{iid}/reassign", json={
             "assigned_to": 4,
         })
         assert r2.status_code == 403
         # Head can reassign
-        r3 = _admin().patch(f"/contacts/{c['id']}/interactions/{iid}/reassign", json={
+        r3 = _admin().patch(f"/api/v1/contacts/{c['id']}/interactions/{iid}/reassign", json={
             "assigned_to": 4,
         })
         assert r3.status_code == 200
@@ -558,7 +558,7 @@ class TestContactInteractions:
         """Staff may not log on a contact they are not assigned to or created."""
         # Contact owned by Bob — Alice should be blocked
         c = _create_consumer(_admin(), phone="9400010001", assigned_to=4)
-        r = _alice().post(f"/contacts/{c['id']}/interactions/log", json={
+        r = _alice().post(f"/api/v1/contacts/{c['id']}/interactions/log", json={
             "activity_type": "call", "notes": "Sneaky log"
         })
         assert r.status_code in (403, 404)
@@ -571,26 +571,26 @@ class TestContactInteractions:
 class TestContactTimeline:
     def test_timeline_empty_for_new_contact(self):
         c = _create_consumer(_admin(), phone="9500001001")
-        r = _admin().get(f"/contacts/{c['id']}/timeline")
+        r = _admin().get(f"/api/v1/contacts/{c['id']}/timeline")
         assert r.status_code == 200
         assert isinstance(r.json(), list)
 
     def test_timeline_has_stage_entry_after_move(self):
         c = _create_consumer(_admin(), phone="9500002001", assigned_to=3)
         stage_id = _stage_id("first_call", "consumer")
-        _alice().post(f"/contacts/{c['id']}/stage", json={"stage_id": stage_id})
-        r = _admin().get(f"/contacts/{c['id']}/timeline")
+        _alice().post(f"/api/v1/contacts/{c['id']}/stage", json={"stage_id": stage_id})
+        r = _admin().get(f"/api/v1/contacts/{c['id']}/timeline")
         assert r.status_code == 200
         actions = [entry["action"] for entry in r.json()]
         assert "stage_changed" in actions
 
     def test_timeline_has_log_entry_after_activity(self):
         c = _create_consumer(_admin(), phone="9500003001", assigned_to=3)
-        _alice().post(f"/contacts/{c['id']}/interactions/log", json={
+        _alice().post(f"/api/v1/contacts/{c['id']}/interactions/log", json={
             "activity_type": "call",
             "notes": "Logged a call for timeline",
         })
-        r = _admin().get(f"/contacts/{c['id']}/timeline")
+        r = _admin().get(f"/api/v1/contacts/{c['id']}/timeline")
         assert r.status_code == 200
         actions = [entry["action"] for entry in r.json()]
         assert any(a in actions for a in ("log_added", "activity_logged", "call", "logged"))
@@ -599,9 +599,9 @@ class TestContactTimeline:
         c = _create_consumer(_admin(), phone="9500004001", assigned_to=3)
         stage_id = _stage_id("first_call", "consumer")
         interested_id = _stage_id("interested", "consumer")
-        _alice().post(f"/contacts/{c['id']}/stage", json={"stage_id": stage_id})
-        _alice().post(f"/contacts/{c['id']}/stage", json={"stage_id": interested_id})
-        r = _admin().get(f"/contacts/{c['id']}/timeline")
+        _alice().post(f"/api/v1/contacts/{c['id']}/stage", json={"stage_id": stage_id})
+        _alice().post(f"/api/v1/contacts/{c['id']}/stage", json={"stage_id": interested_id})
+        r = _admin().get(f"/api/v1/contacts/{c['id']}/timeline")
         assert r.status_code == 200
         entries = r.json()
         if len(entries) >= 2:

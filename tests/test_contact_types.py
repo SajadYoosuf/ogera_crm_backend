@@ -12,7 +12,7 @@ def _make(client, headers, source_id, **overrides):
         "consumer_profile": {"house_stage": "ready"},
     }
     body.update(overrides)
-    return client.post("/contacts", json=body, headers=headers)
+    return client.post("/api/v1/contacts", json=body, headers=headers)
 
 
 # --- name is optional for every contact type ------------------------------------------------
@@ -46,7 +46,7 @@ def test_partner_profile_update_changes_only_sent_fields(client, login, lead_sou
     contact = _make(client, headers, lead_source_id("meta"), phone="9700000041",
                     contact_type="partner", consumer_profile=None,
                     partner_profile={"profession_type": "plumber", "work_area": "Feroke"}).json()
-    updated = client.put(f"/contacts/{contact['id']}",
+    updated = client.put(f"/api/v1/contacts/{contact['id']}",
                          json={"partner_profile": {"work_area": "Calicut"}},
                          headers=headers).json()
     assert updated["partner_profile"]["profession_type"] == "plumber"  # unchanged

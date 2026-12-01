@@ -223,11 +223,11 @@ def log_activity(
 
     done_by = current_user.id
     if body.done_by is not None and body.done_by != current_user.id:
-        lead_access.ensure_is_head(current_user, "log on behalf of another employee")
+        lead_access.ensure_can_manage_others(current_user, "log on behalf of another employee")
         _check_employee_exists(db, body.done_by)
         done_by = body.done_by
     if body.logged_at is not None:
-        lead_access.ensure_is_head(current_user, "backdate activities")
+        lead_access.ensure_can_manage_others(current_user, "backdate activities")
 
     row = Interaction(
         entity_type="contact", entity_id=contact_id, kind="log",
@@ -375,7 +375,7 @@ def reassign_task(
     db: Session = Depends(get_tenant_db),
     current_user: Employee = Depends(get_current_user),
 ):
-    lead_access.ensure_is_head(current_user, "reassign tasks")
+    lead_access.ensure_can_manage_others(current_user, "reassign tasks")
     get_live_contact(db, contact_id)
     row = _get_interaction(db, iid, contact_id)
     if row.kind != "task":
@@ -414,7 +414,7 @@ def delete_interaction(
     db: Session = Depends(get_tenant_db),
     current_user: Employee = Depends(get_current_user),
 ):
-    lead_access.ensure_is_head(current_user, "delete interactions")
+    lead_access.ensure_can_manage_others(current_user, "delete interactions")
     get_live_contact(db, contact_id)
     row = _get_interaction(db, iid, contact_id)
     add_log(db, "contact", contact_id, f"{row.kind}_deleted", current_user.id, old_value=row.title or row.activity_type)

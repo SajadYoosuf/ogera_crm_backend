@@ -25,7 +25,7 @@ def _make(client, headers, source_id, **overrides):
         "consumer_profile": {"house_stage": "ready"},
     }
     body.update(overrides)
-    return client.post("/contacts", json=body, headers=headers)
+    return client.post("/api/v1/contacts", json=body, headers=headers)
 
 
 # ── Partner profile ───────────────────────────────────────────────────────────
@@ -84,7 +84,7 @@ def _product_id(client, headers):
     """Create a product and return its id. Products require a unique slug."""
     global _product_counter
     _product_counter += 1
-    r = client.post("/products",
+    r = client.post("/api/v1/products",
                     json={"name": f"Tank {_product_counter}", "slug": f"tank-{_product_counter}"},
                     headers=headers)
     assert r.status_code == 201, r.text
@@ -126,7 +126,7 @@ def test_products_can_be_replaced_on_update(client, login, lead_source_id):
     pid2 = _product_id(client, headers)
     contact = _make(client, headers, lead_source_id("meta"), phone="9600000073",
                     interested_product_ids=[pid1]).json()
-    updated = client.put(f"/contacts/{contact['id']}",
+    updated = client.put(f"/api/v1/contacts/{contact['id']}",
                          json={"interested_product_ids": [pid2]},
                          headers=headers).json()
     ids = [p["id"] for p in updated["interested_products"]]
@@ -141,7 +141,7 @@ def test_sending_empty_product_list_clears_products(client, login, lead_source_i
                     interested_product_ids=[pid]).json()
     assert len(contact["interested_products"]) == 1
 
-    updated = client.put(f"/contacts/{contact['id']}",
+    updated = client.put(f"/api/v1/contacts/{contact['id']}",
                          json={"interested_product_ids": []},
                          headers=headers).json()
     assert updated["interested_products"] == []
@@ -154,13 +154,13 @@ def test_completed_stage_creates_linked_sale_without_house_stage(client, login, 
                     consumer_profile=None, interested_product_ids=[pid]).json()
 
     response = client.post(
-        f"/contacts/{contact['id']}/stages",
+        f"/api/v1/contacts/{contact['id']}/stages",
         json={"stage_id": stage_id_for("won", "consumer"), "changed_by": employee["id"]},
         headers=headers,
     )
     assert response.status_code == 201, response.text
 
-    sales = client.get("/sales", headers=headers).json()
+    sales = client.get("/api/v1/sales", headers=headers).json()
     assert sales["total"] == 1
     sale = sales["items"][0]
     assert sale["contact_id"] == contact["id"]
@@ -178,13 +178,13 @@ def test_completed_stage_does_not_duplicate_sale(client, login, lead_source_id, 
 
     for stage_id in (won, after_sales):
         response = client.post(
-            f"/contacts/{contact['id']}/stages",
+            f"/api/v1/contacts/{contact['id']}/stages",
             json={"stage_id": stage_id, "changed_by": employee["id"]},
             headers=headers,
         )
         assert response.status_code == 201, response.text
 
-    assert client.get("/sales", headers=headers).json()["total"] == 1
+    assert client.get("/api/v1/sales", headers=headers).json()["total"] == 1
 
 
 def test_multiple_interested_products_are_rejected(client, login, lead_source_id):
@@ -208,14 +208,14 @@ def test_referral_is_recorded_and_counted(client, login, lead_source_id):
 
     assert referee["referred_by"]["id"] == referrer["id"]
 
-    referrer_detail = client.get(f"/contacts/{referrer['id']}", headers=headers).json()
+    referrer_detail = client.get(f"/api/v1/contacts/{referrer['id']}", headers=headers).json()
     assert referrer_detail["referrals_count"] == 1
 
 
 def test_self_referral_is_rejected(client, login, lead_source_id):
     headers, _ = login("admin")
     contact = _make(client, headers, lead_source_id("meta"), phone="9600000082").json()
-    r = client.put(f"/contacts/{contact['id']}",
+    r = client.put(f"/api/v1/contacts/{contact['id']}",
                    json={"referred_by_id": contact["id"]},
                    headers=headers)
     assert r.status_code == 400
@@ -225,7 +225,7 @@ def test_self_referral_is_rejected(client, login, lead_source_id):
 def test_referral_to_deleted_contact_is_rejected(client, login, lead_source_id):
     headers, _ = login("admin")
     referrer = _make(client, headers, lead_source_id("meta"), phone="9600000083").json()
-    client.delete(f"/contacts/{referrer['id']}", headers=headers)
+    client.delete(f"/api/v1/contacts/{referrer['id']}", headers=headers)
     r = _make(client, headers, lead_source_id("meta"), phone="9600000084",
               referred_by_id=referrer["id"])
     assert r.status_code == 400

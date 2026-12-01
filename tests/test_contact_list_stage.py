@@ -12,13 +12,13 @@ def _create(client, headers, lead_source_id, contact_type, phone) -> int:
         "contact_type": contact_type, "name": f"{contact_type} {phone}", "phone": phone,
         "district": "Malappuram", "address": "Main Road", "lead_source_id": lead_source_id,
     }
-    response = client.post("/contacts", headers=headers, json=body)
+    response = client.post("/api/v1/contacts", headers=headers, json=body)
     assert response.status_code in (200, 201), response.text
     return response.json()["id"]
 
 
 def _rows(client, headers, contact_type) -> dict[int, dict]:
-    response = client.get(f"/contacts?contact_type={contact_type}&limit=100", headers=headers)
+    response = client.get(f"/api/v1/contacts?contact_type={contact_type}&limit=100", headers=headers)
     assert response.status_code == 200, response.text
     return {row["id"]: row for row in response.json()["items"]}
 
@@ -55,7 +55,7 @@ def test_list_row_has_the_newest_stage(client, login, lead_source_id, contact_ty
     }
     assert rows[other]["lead_stage"]["stage_id"] == first_id
     # Same answer as the single-contact endpoint.
-    assert client.get(f"/contacts/{moved}/stage", headers=headers).json() == rows[moved]["lead_stage"]
+    assert client.get(f"/api/v1/contacts/{moved}/stage", headers=headers).json() == rows[moved]["lead_stage"]
 
 
 def test_list_row_without_a_stage_is_null(client, login, lead_source_id):

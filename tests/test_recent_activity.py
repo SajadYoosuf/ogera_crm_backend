@@ -16,13 +16,13 @@ def _create_contact(client, headers, lead_source_id, name, assigned_to=None):
     }
     if assigned_to is not None:
         body["assigned_to"] = assigned_to
-    response = client.post("/contacts", json=body, headers=headers)
+    response = client.post("/api/v1/contacts", json=body, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
 
 
 def _recent(client, headers, **params):
-    response = client.get("/contacts/recent-activity", headers=headers, params=params)
+    response = client.get("/api/v1/contacts/recent-activity", headers=headers, params=params)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -84,7 +84,7 @@ def test_deleted_contacts_are_hidden(client, login, lead_source_id):
     contact = _create_contact(client, admin_headers, lead_source_id, "Gone Soon", assigned_to=raj["id"])
     assert "Gone Soon" in _names(_recent(client, admin_headers, limit=50), "created")
 
-    response = client.delete(f"/contacts/{contact['id']}", headers=admin_headers)
+    response = client.delete(f"/api/v1/contacts/{contact['id']}", headers=admin_headers)
     assert response.status_code == 204, response.text
 
     assert "Gone Soon" not in _names(_recent(client, admin_headers, limit=50), "created")
@@ -94,11 +94,11 @@ def test_deleted_contacts_are_hidden(client, login, lead_source_id):
 def test_limit_must_be_between_1_and_50(client, login):
     headers, _ = login("admin")
 
-    assert client.get("/contacts/recent-activity", headers=headers, params={"limit": 0}).status_code == 422
-    assert client.get("/contacts/recent-activity", headers=headers, params={"limit": 51}).status_code == 422
+    assert client.get("/api/v1/contacts/recent-activity", headers=headers, params={"limit": 0}).status_code == 422
+    assert client.get("/api/v1/contacts/recent-activity", headers=headers, params={"limit": 51}).status_code == 422
 
 
 def test_requires_sign_in(client):
-    response = client.get("/contacts/recent-activity")
+    response = client.get("/api/v1/contacts/recent-activity")
 
     assert response.status_code in (401, 403)

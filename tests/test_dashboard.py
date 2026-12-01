@@ -56,7 +56,7 @@ def _source(slug="website") -> int:
 def _lead(client, headers, assigned_to, source="website", **extra):
     body = {"first_name": "Dash", "last_name": "Lead", "phone": next(_PHONES), "source_id": _source(source),
             "assigned_to": assigned_to, **extra}
-    r = client.post("/leads?allow_duplicate=false", json=body, headers=headers)
+    r = client.post("/api/v1/leads?allow_duplicate=false", json=body, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -73,7 +73,7 @@ def _log(client, headers, lead_id, activity_type="phone_call", outcome=None):
     body = {"activity_type": activity_type, "notes": "spoke"}
     if outcome:
         body["outcome"] = outcome
-    r = client.post(f"/leads/{lead_id}/interactions/log", headers=headers, json=body)
+    r = client.post(f"/api/v1/leads/{lead_id}/interactions/log", headers=headers, json=body)
     assert r.status_code == 201, r.text
 
 
@@ -100,13 +100,13 @@ def _stage(contact_id, slug, by, kind="consumer", minutes_ago=0, loss_reason=Non
 
 
 def _summary(client, headers, **params):
-    r = client.get("/dashboard/summary", headers=headers, params=params)
+    r = client.get("/api/v1/dashboard/summary", headers=headers, params=params)
     assert r.status_code == 200, r.text
     return r.json()
 
 
 def test_requires_sign_in(client):
-    assert client.get("/dashboard/summary").status_code == 401
+    assert client.get("/api/v1/dashboard/summary").status_code == 401
 
 
 @pytest.mark.parametrize("key, view", [
@@ -166,7 +166,7 @@ def test_head_sees_everyone_and_can_look_at_one_employee(client, login):
     assert one["unassigned_leads"] is None
     names = [row["name"] for row in everyone["team"]]
     assert "Ada Admin" not in names and "Raj Sales" in names
-    assert client.get("/dashboard/summary", headers=manager_h, params={"assigned_to": 9999}).status_code == 404
+    assert client.get("/api/v1/dashboard/summary", headers=manager_h, params={"assigned_to": 9999}).status_code == 404
 
 
 def test_follow_ups_cover_leads_and_contacts_oldest_first(client, login):
@@ -180,7 +180,7 @@ def test_follow_ups_cover_leads_and_contacts_oldest_first(client, login):
     _task(client, admin_h, contact_id, anu["id"], end_of_today, kind="contacts", title="Contact visit")
     _task(client, admin_h, lead["id"], anu["id"], now + 3 * DAY, title="Later")
     done = _task(client, admin_h, lead["id"], anu["id"], now + 4 * DAY, title="Done one")
-    assert client.patch(f"/interactions/{done['id']}", headers=anu_h,
+    assert client.patch(f"/api/v1/interactions/{done['id']}", headers=anu_h,
                         json={"status": "completed", "outcome": "done"}).status_code == 200
 
     followups = _summary(client, anu_h)["followups"]
@@ -200,9 +200,9 @@ def test_not_contacted_means_no_logged_activity(client, login):
     first = _lead(client, admin_h, cara["id"])
     second = _lead(client, admin_h, cara["id"])
     closed = _lead(client, admin_h, cara["id"])
-    assert client.put(f"/leads/{closed['id']}", headers=cara_h, json={"status": "junk_lead"}).status_code == 200
+    assert client.put(f"/api/v1/leads/{closed['id']}", headers=cara_h, json={"status": "junk_lead"}).status_code == 200
     # A status change alone does not count as contact
-    assert client.put(f"/leads/{first['id']}", headers=cara_h, json={"status": "contacted"}).status_code == 200
+    assert client.put(f"/api/v1/leads/{first['id']}", headers=cara_h, json={"status": "contacted"}).status_code == 200
     _log(client, cara_h, second["id"])
 
     leads = _summary(client, cara_h)["leads"]
@@ -243,7 +243,7 @@ def test_sources_conversion_and_period(client, login):
         db.get(Lead, old["id"]).created_at = now - 40 * DAY
         db.get(Lead, gone["id"]).deleted_at = now
         db.commit()
-    assert client.post(f"/leads/{won['id']}/convert", headers=admin_h).status_code == 200
+    assert client.post(f"/api/v1/leads/{won['id']}/convert", headers=admin_h).status_code == 200
 
     leads = _summary(client, admin_h)["leads"]
 
@@ -266,7 +266,7 @@ def test_conversion_credit_stays_with_whoever_converted(client, login):
     anu_h, anu = login("anu")
     raj_h, raj = login("raj")
     lead = _lead(client, admin_h, anu["id"])
-    assert client.post(f"/leads/{lead['id']}/convert", headers=anu_h).status_code == 200
+    assert client.post(f"/api/v1/leads/{lead['id']}/convert", headers=anu_h).status_code == 200
     with SessionLocal() as db:
         db.get(Lead, lead["id"]).assigned_to = raj["id"]
         db.commit()
@@ -306,7 +306,7 @@ def test_a_lead_given_to_me_shows_as_newly_assigned(client, login):
     with SessionLocal() as db:
         db.get(Lead, older["id"]).created_at = datetime.datetime.now(UTC).replace(tzinfo=None) - 90 * DAY
         db.commit()
-    assert client.put(f"/leads/{older['id']}", headers=admin_h, json={"assigned_to": anu["id"]}).status_code == 200
+    assert client.put(f"/api/v1/leads/{older['id']}", headers=admin_h, json={"assigned_to": anu["id"]}).status_code == 200
 
     items = _summary(client, anu_h)["newly_assigned"]
 
@@ -371,7 +371,7 @@ def test_recent_updates_name_the_record_and_the_person(client, login):
     admin_h, _ = login("admin")
     anu_h, anu = login("anu")
     lead = _lead(client, admin_h, anu["id"])
-    assert client.put(f"/leads/{lead['id']}", headers=anu_h, json={"status": "contacted"}).status_code == 200
+    assert client.put(f"/api/v1/leads/{lead['id']}", headers=anu_h, json={"status": "contacted"}).status_code == 200
 
     latest = _summary(client, anu_h)["recent"][0]
 
@@ -388,5 +388,5 @@ def test_recent_updates_name_the_record_and_the_person(client, login):
 ])
 def test_bad_custom_periods_are_refused(client, login, params, message):
     headers, _ = login("admin")
-    r = client.get("/dashboard/summary", headers=headers, params=params)
+    r = client.get("/api/v1/dashboard/summary", headers=headers, params=params)
     assert r.status_code == 422 and message in r.json()["detail"]

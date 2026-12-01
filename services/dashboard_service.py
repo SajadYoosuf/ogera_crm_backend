@@ -35,7 +35,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from business_time import IST_OFFSET, ist_day_start_utc, today_ist
+from business_time import server_offset, ist_day_start_utc, today_ist
 from models.contact import Contact
 from models.employee import Employee
 from models.enum_value import EnumValue
@@ -131,7 +131,7 @@ def _ist_date(value: datetime.datetime | str) -> datetime.date:
         value = datetime.datetime.fromisoformat(value)
     if value.tzinfo is not None:
         value = value.astimezone(datetime.timezone.utc).replace(tzinfo=None)
-    return (value + IST_OFFSET).date()
+    return (value + server_offset()).date()
 
 
 def _lead_name(first: str | None, last: str | None, lead_id: int) -> str:

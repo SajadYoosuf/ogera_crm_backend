@@ -98,10 +98,12 @@ def get_current_user(request: Request, credentials=Depends(security)) -> Employe
             employee = db.scalar(select(Employee).where(Employee.id == employee_id))
             role_slug: Optional[str] = None
             role_permissions: dict = {}
+            role_see_all = False
             if employee:
                 role = db.scalar(select(Role).where(Role.id == employee.role_id))
                 role_slug = role.slug if role else None
                 role_permissions = dict(role.permissions or {}) if role else {}
+                role_see_all = bool(role.see_all_records) if role else False
     except OperationalError as exc:
         logger.error("TOKEN — DB error: %s", exc)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -123,6 +125,8 @@ def get_current_user(request: Request, credentials=Depends(security)) -> Employe
     # raises ValueError when you set an attribute that is not a declared field.
     object.__setattr__(employee, "_tenant_schema", tenant_schema)
     object.__setattr__(employee, "_role_slug", role_slug)
+    # Head-style visibility comes from the role row (roles.see_all_records); admin always sees all.
+    object.__setattr__(employee, "_see_all", role_see_all or role_slug == "admin")
     # services/permissions.can() reads this: {"integrations": "ru", ...} from the role row.
     object.__setattr__(employee, "_permissions", role_permissions)
     object.__setattr__(employee, "role_slug", role_slug)
