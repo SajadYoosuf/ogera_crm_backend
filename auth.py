@@ -15,7 +15,7 @@ from typing import Optional
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -61,7 +61,7 @@ def create_access_token(
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def get_current_user(credentials=Depends(security)) -> Employee:
+def get_current_user(request: Request, credentials=Depends(security)) -> Employee:
     """
     FastAPI dependency — decode JWT and return the authenticated employee.
 
@@ -126,6 +126,9 @@ def get_current_user(credentials=Depends(security)) -> Employee:
     # services/permissions.can() reads this: {"integrations": "ru", ...} from the role row.
     object.__setattr__(employee, "_permissions", role_permissions)
     object.__setattr__(employee, "role_slug", role_slug)
+    # Read by middleware.py so every request log shows who made it and their role.
+    request.state.actor_name = employee.name
+    request.state.actor_role = role_slug
 
     return employee
 
@@ -167,8 +170,10 @@ def require_roles(*roles):
     def checker(current_user: Employee = Depends(get_current_user)) -> Employee:
         role_slug = getattr(current_user, "_role_slug", None)
         if not current_user.is_active or role_slug not in allowed:
+            needed = " or ".join(sorted(allowed))
             raise HTTPException(status.HTTP_403_FORBIDDEN,
-                                detail="You do not have permission to perform this action")
+                                detail=f"Your role ({role_slug or 'unknown'}) is not allowed to do this. "
+                                       f"Only {needed} can. Ask an admin or manager.")
         return current_user
 
     return checker

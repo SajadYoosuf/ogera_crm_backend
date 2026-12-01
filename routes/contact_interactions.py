@@ -196,8 +196,19 @@ def list_interactions(
     q = select(Interaction).where(Interaction.entity_type == "contact", Interaction.entity_id == contact_id)
     if kind:
         q = q.where(Interaction.kind == kind)
-    rows = db.scalars(q.order_by(Interaction.created_at.desc(), Interaction.id.desc())).all()
-    return _enrich_many(db, list(rows))
+    own = _enrich_many(db, list(db.scalars(q.order_by(Interaction.created_at.desc(), Interaction.id.desc())).all()))
+    for row in own:
+        row["source"] = "contact"
+    if not contact.lead_id:
+        return own
+    # Activities and follow-ups logged on the lead before conversion. Each row says where it came from.
+    lq = select(Interaction).where(Interaction.entity_type == "lead", Interaction.entity_id == contact.lead_id)
+    if kind:
+        lq = lq.where(Interaction.kind == kind)
+    before = _enrich_many(db, list(db.scalars(lq.order_by(Interaction.created_at.desc(), Interaction.id.desc())).all()))
+    for row in before:
+        row["source"] = "lead"
+    return sorted(own + before, key=lambda row: (row["created_at"], row["id"]), reverse=True)
 
 
 @router.post("/contacts/{contact_id}/interactions/log", status_code=201, summary="Log an activity on a contact")

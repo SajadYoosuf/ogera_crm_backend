@@ -198,7 +198,11 @@ def list_employees(
     """
     viewer_slug = _viewer_slug(viewer)
     if viewer_slug not in ("admin", "manager") and platform != "mobile":
-        raise HTTPException(status_code=403, detail="You do not have permission to perform this action")
+        raise HTTPException(
+            status_code=403,
+            detail=f"Your role ({viewer_slug or 'unknown'}) can list employees only from the mobile app. "
+                   "Ask an admin or manager.",
+        )
 
     hidden_ids = _hidden_role_ids(db, viewer)
     q = db.query(Employee).filter(Employee.deleted_at.is_(None))

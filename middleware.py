@@ -110,6 +110,14 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
             )
 
         duration_ms = (time.perf_counter() - start_time) * 1000
+        # Set by get_current_user; missing on public routes and failed logins.
+        actor_name = getattr(request.state, "actor_name", None)
+        if actor_name:
+            actor_role = getattr(request.state, "actor_role", None) or "unknown"
+            print(f"{_timestamp()}  {CYAN}   who     {actor_name} (role: {actor_role}){RESET}")
+            if response.status_code == 403:
+                print(f"{_timestamp()}  {YELLOW}   denied  {actor_name} (role: {actor_role}) "
+                      f"cannot {request.method} {request.url.path}{RESET}")
         color = _status_color(response.status_code)
         print(
             f"{_timestamp()}  {color}{BOLD}<- {response.status_code} {_status_phrase(response.status_code)}{RESET}  "

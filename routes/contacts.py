@@ -41,7 +41,7 @@ from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
-from decimal import Decimal
+from decimal import Decimal\n\nfrom decimal import Decimal
 
 from sqlalchemy import func, or_, select, update as sa_update
 from sqlalchemy.orm import Session, joinedload
@@ -56,7 +56,7 @@ from request_context import client_platform
 from services.lead_access import ensure_can_work_contact, is_head, open_task_contact_ids_for
 from services.timeline_service import build_timeline
 from models import Contact, ConsumerProfile, Employee, LeadSource, PartnerProfile, Role
-from models.contact_product import ContactProduct
+from models.contact_product import ContactProduct\nfrom models.contact_product import ContactProduct
 from models.lead_stage import LeadStage
 from models.pipeline_stage import PipelineStage
 from models.record_log import RecordLog
@@ -358,6 +358,7 @@ def list_contacts(
     # 3. Build the response list
     stages = _current_stages(db, [contact.id for contact in rows])
     product_totals = _product_totals(db, [contact.id for contact in rows])
+    product_totals = _product_totals(db, [contact.id for contact in rows])
     items = []
     for contact in rows:
         item = ContactListItem.model_validate(
@@ -381,6 +382,8 @@ def list_contacts(
                 # Sourced from the contact's own branch_id (set at creation time), NOT the
                 # creator's current branch — an employee may move branches after creating this contact.
                 "created_by_branch": contact.branch.code if contact.branch else None,
+                "products_count": product_totals.get(contact.id, (0, Decimal("0")))[0],
+                "products_total": product_totals.get(contact.id, (0, Decimal("0")))[1],
                 "products_count": product_totals.get(contact.id, (0, Decimal("0")))[0],
                 "products_total": product_totals.get(contact.id, (0, Decimal("0")))[1],
                 "created_at": contact.created_at,
@@ -1140,6 +1143,23 @@ def _product_totals(db: Session, contact_ids: list[int]) -> dict[int, tuple[int,
     return {contact_id: (int(count), Decimal(total)) for contact_id, count, total in rows}
 
 
+def _product_totals(db: Session, contact_ids: list[int]) -> dict[int, tuple[int, Decimal]]:
+    """Product line count and summed amount per contact, in one grouped query for the whole page."""
+    if not contact_ids:
+        return {}
+    rows = (
+        db.query(
+            ContactProduct.contact_id,
+            func.count(ContactProduct.id),
+            func.coalesce(func.sum(ContactProduct.quantity * ContactProduct.unit_price_snapshot), 0),
+        )
+        .filter(ContactProduct.contact_id.in_(contact_ids))
+        .group_by(ContactProduct.contact_id)
+        .all()
+    )
+    return {contact_id: (int(count), Decimal(total)) for contact_id, count, total in rows}
+
+
 def _current_stages(db: Session, contact_ids: list[int]) -> dict[int, ContactStageResponse]:
     """Current stage per contact id, using the same "newest log row" rule as `_current_stage`."""
     if not contact_ids:
@@ -1250,4 +1270,9 @@ def contact_timeline(
 ):
     contact = get_live_contact(db, contact_id)
     ensure_can_work_contact(current_user, contact)
-    return build_timeline(db, "contact", contact_id)
+    own = [{**row, "source": "contact"} for row in build_timeline(db, "contact", contact_id)]
+    if not contact.lead_id:
+        return own
+    # Include the history logged on the lead before conversion. Each row says where it came from.
+    before = [{**row, "source": "lead"} for row in build_timeline(db, "lead", contact.lead_id)]
+    return sorted(own + before, key=lambda row: (row["created_at"], row["id"]), reverse=True)
