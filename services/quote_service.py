@@ -409,7 +409,7 @@ def list_quotes(
         contact = db.get(Contact, q.contact_id)
         contact_name = contact.name if contact else ""
         creator = db.get(Employee, q.created_by) if q.created_by else None
-        creator_name = f"{creator.first_name or ''} {creator.last_name or ''}".strip() if creator else ""
+        creator_name = (creator.name or "").strip() if creator else ""
         result.append({
             "id": q.id,
             "quote_no": q.quote_no,
@@ -432,7 +432,7 @@ def build_quote_response(db: Session, quote: Quotation) -> dict:
     contact = db.get(Contact, quote.contact_id)
     contact_name = contact.name if contact else ""
     creator = db.get(Employee, quote.created_by) if quote.created_by else None
-    creator_name = f"{creator.first_name or ''} {creator.last_name or ''}".strip() if creator else ""
+    creator_name = (creator.name or "").strip() if creator else ""
 
     items = [
         {
