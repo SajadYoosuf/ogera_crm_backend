@@ -189,6 +189,19 @@ class SaleItemsReplace(BaseModel):
     items: list[SaleLineIn] = Field(min_length=1, max_length=50)
 
 
+# ── Contact sales history (US-1) ─────────────────────────────────────────────
+
+class ContactSalesSummary(BaseModel):
+    total_count: int
+    lifetime_value: str   # Decimal → "NNNN.NN"
+    outstanding_balance: str
+
+
+class ContactSalesResponse(BaseModel):
+    summary: ContactSalesSummary
+    items: list[SaleListItem]
+
+
 # ── Sale prefill from the pipeline (BE-24) ────────────────────────────────────
 
 class SalePrefillItem(BaseModel):

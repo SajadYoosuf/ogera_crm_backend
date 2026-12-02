@@ -74,6 +74,8 @@ from schemas import (
     ContactBulkAssignResponse,
     ContactStatsResponse,
 )
+from schemas.sale import ContactSalesResponse
+from services.sale_service import list_sales_for_contact
 from services.contact_field_service import validate_profile_data
 from services.record_log_service import add_log
 from services.timeline_service import build_timeline
@@ -1264,3 +1266,20 @@ def contact_timeline(
     # Include the history logged on the lead before conversion. Each row says where it came from.
     before = [{**row, "source": "lead"} for row in build_timeline(db, "lead", contact.lead_id)]
     return sorted(own + before, key=lambda row: (row["created_at"], row["id"]), reverse=True)
+
+
+# ── Sales history ─────────────────────────────────────────────────────────────
+
+@router.get(
+    "/{contact_id}/sales",
+    response_model=ContactSalesResponse,
+    summary="Sales history for a contact",
+)
+def get_contact_sales(
+    contact_id: int,
+    db: Session = Depends(get_tenant_db),
+    current_user: Employee = Depends(get_current_user),
+):
+    contact = get_live_contact(db, contact_id)   # 404 if deleted or not found
+    ensure_can_work_contact(current_user, contact)  # 403 for staff not assigned/creator
+    return list_sales_for_contact(db, contact_id)

@@ -22,6 +22,7 @@ from models.contact import Contact
 from models.sale import Sale
 from models.sale_item import SaleItem
 from models.sale_payment import SalePayment
+from schemas.sale import ContactSalesSummary, ContactSalesResponse
 from services.money import balance_due, payment_status, to_money
 from services.sales_access import apply_sales_scope, is_sales_head
 
@@ -197,3 +198,68 @@ def list_sales(
             "cancel_reason": sale.cancel_reason,
         })
     return out, total
+
+
+def list_sales_for_contact(db: Session, contact_id: int) -> ContactSalesResponse:
+    """Return all sales for a contact (up to 50, newest first) plus a summary.
+
+    Contact access must be enforced by the caller before invoking this.
+    """
+    # Aggregate summary: count, lifetime value, and outstanding balance (never negative).
+    outstanding_expr = func.sum(
+        case(
+            (Sale.total_amount > _PAID, Sale.total_amount - _PAID),
+            else_=0,
+        )
+    )
+    agg = db.execute(
+        _joined(
+            func.count(Sale.id).label("cnt"),
+            func.coalesce(func.sum(Sale.total_amount), 0).label("lifetime"),
+            func.coalesce(outstanding_expr, 0).label("outstanding"),
+        ).where(Sale.contact_id == contact_id)
+    ).one()
+
+    summary = ContactSalesSummary(
+        total_count=agg.cnt,
+        lifetime_value=str(to_money(agg.lifetime)),
+        outstanding_balance=str(to_money(agg.outstanding)),
+    )
+
+    rows = db.execute(
+        _joined(
+            Sale,
+            Contact.id, Contact.name, Contact.phone,
+            Branch.id, Branch.name,
+            Employee.id, Employee.name,
+            _PAID.label("paid"),
+        ).where(Sale.contact_id == contact_id)
+        .order_by(Sale.sold_at.desc(), Sale.id.desc())
+        .limit(50)
+    ).all()
+
+    summaries = _items_summaries(db, [row[0].id for row in rows])
+    items = []
+    for sale, c_id, c_name, c_phone, b_id, b_name, e_id, e_name, paid in rows:
+        total_amount = to_money(sale.total_amount)
+        paid_amount = to_money(paid)
+        summary_text, item_count = summaries.get(sale.id, ("", 0))
+        items.append({
+            "id": sale.id,
+            "sale_no": sale.sale_no,
+            "sold_at": sale.sold_at,
+            "source": sale.source,
+            "order_status": sale.order_status,
+            "customer": {"id": c_id, "name": c_name, "phone": c_phone},
+            "branch": {"id": b_id, "name": b_name},
+            "created_by": {"id": e_id, "name": e_name},
+            "items_summary": summary_text,
+            "item_count": item_count,
+            "total_amount": str(total_amount),
+            "paid_amount": str(paid_amount),
+            "balance_due": str(balance_due(total_amount, paid_amount)),
+            "payment_status": payment_status(total_amount, paid_amount),
+            "cancel_reason": sale.cancel_reason,
+        })
+
+    return ContactSalesResponse(summary=summary, items=items)
