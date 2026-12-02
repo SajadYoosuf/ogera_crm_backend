@@ -3,7 +3,7 @@ from database import SessionLocal
 from models import Employee
 from seed_data import MOBILE_APP, PASSWORD, email_of
 
-API = "/api/v1/api/v1"
+API = "/api/v1"
 
 
 def _login(client, key):

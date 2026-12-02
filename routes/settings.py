@@ -26,10 +26,11 @@ router = APIRouter(prefix="/settings", tags=["settings"])
 require_manager_or_admin = require_admin_or_manager
 
 MAX_LOGO_BYTES = 2 * 1024 * 1024
-LOGO_TYPES = (  # (magic bytes, extension); SVG is left out because it can carry scripts
+IMAGE_TYPES = (  # (magic bytes, extension); SVG is left out because it can carry scripts
     (b"\x89PNG\r\n\x1a\n", "png"),
     (b"\xff\xd8\xff", "jpg"),
 )
+LOGO_TYPES = IMAGE_TYPES  # backward-compat alias
 
 # lead_source and lead_stage have their own dedicated routes now (routes/lead_sources.py
 # and routes/pipeline.py). All remaining categories live in the enum_values table.
@@ -207,7 +208,15 @@ def _tenant_row(db: Session, employee: Employee) -> Tenant:
 
 
 def _company(tenant: Tenant) -> CompanyResponse:
-    return CompanyResponse(company_name=tenant.name, company_logo_url=tenant.logo_url)
+    return CompanyResponse(
+        company_name=tenant.name,
+        company_logo_url=tenant.logo_url,
+        company_signature_url=tenant.signature_url,
+        address=tenant.address,
+        pan=tenant.pan,
+        phone=tenant.phone,
+        email=tenant.email,
+    )
 
 
 @router.get("/company", response_model=CompanyResponse, summary="Get company profile")
@@ -218,44 +227,71 @@ def get_company(db: Session = Depends(get_public_db), employee: Employee = Depen
 
 @router.patch("/company", response_model=CompanyResponse, summary="Update company profile")
 def update_company(body: CompanyUpdate, db: Session = Depends(get_public_db), employee: Employee = Depends(require_manager_or_admin)):
-    """Changes the company name (admin only)."""
+    """Changes company name, address, PAN, phone, email and logo/signature URLs."""
     data = body.model_dump(exclude_unset=True)
     if data.get("company_name") is None:
         data.pop("company_name", None)
-    if "company_logo_url" in data:
-        url = (data["company_logo_url"] or "").strip()
-        if url and not (url.startswith("/uploads/") or url.startswith(("http://", "https://"))):
-            raise HTTPException(status_code=422, detail="Logo address must be an uploaded file or an http(s) link")
-        data["company_logo_url"] = url or None
+
+    for url_field, col in (("company_logo_url", "logo_url"), ("company_signature_url", "signature_url")):
+        if url_field in data:
+            url = (data[url_field] or "").strip()
+            if url and not (url.startswith("/uploads/") or url.startswith(("http://", "https://"))):
+                raise HTTPException(status_code=422, detail=f"{url_field} must be an uploaded file or an http(s) link")
+            data[url_field] = url or None
+
     tenant = _tenant_row(db, employee)
     if "company_name" in data:
         tenant.name = data["company_name"]
     if "company_logo_url" in data:
         tenant.logo_url = data["company_logo_url"]
+    if "company_signature_url" in data:
+        tenant.signature_url = data["company_signature_url"]
+    for field in ("address", "pan", "phone", "email"):
+        if field in data:
+            setattr(tenant, field, data[field] or None)
     if data:
         db.commit()
     return _company(tenant)
 
 
+async def _store_image(file: UploadFile, prefix: str) -> tuple[str, bytes]:
+    """Read, validate and persist an image file. Returns (relative_url, raw_bytes)."""
+    content = await file.read(MAX_LOGO_BYTES + 1)
+    if len(content) > MAX_LOGO_BYTES:
+        raise HTTPException(status_code=413, detail="Image must be 2 MB or smaller")
+    extension = next((ext for magic, ext in IMAGE_TYPES if content.startswith(magic)), None)
+    if extension is None:
+        raise HTTPException(status_code=422, detail="Image must be a PNG or JPEG")
+    folder = Path(UPLOAD_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{prefix}-{uuid.uuid4().hex[:12]}.{extension}"
+    (folder / name).write_bytes(content)
+    return f"/uploads/{name}", content
+
+
 @router.post("/company/logo", response_model=CompanyResponse, summary="Upload company logo")
 async def upload_logo(file: UploadFile = File(...), db: Session = Depends(get_public_db), employee: Employee = Depends(require_manager_or_admin)):
     """Stores a PNG or JPEG logo of up to 2 MB and makes it the company logo."""
-    content = await file.read(MAX_LOGO_BYTES + 1)
-    if len(content) > MAX_LOGO_BYTES:
-        raise HTTPException(status_code=413, detail="Logo must be 2 MB or smaller")
-    extension = next((ext for magic, ext in LOGO_TYPES if content.startswith(magic)), None)
-    if extension is None:
-        raise HTTPException(status_code=422, detail="Logo must be a PNG or JPEG image")
-
-    folder = Path(UPLOAD_DIR)
-    folder.mkdir(parents=True, exist_ok=True)
-    name = f"logo-{uuid.uuid4().hex[:12]}.{extension}"
-    (folder / name).write_bytes(content)
-
+    url, _ = await _store_image(file, "logo")
     tenant = _tenant_row(db, employee)
     previous = tenant.logo_url
-    tenant.logo_url = f"/uploads/{name}"
+    tenant.logo_url = url
     db.commit()
+    folder = Path(UPLOAD_DIR)
     if previous and previous.startswith("/uploads/logo-"):
+        (folder / Path(previous).name).unlink(missing_ok=True)
+    return _company(tenant)
+
+
+@router.post("/company/signature", response_model=CompanyResponse, summary="Upload authorized signature")
+async def upload_signature(file: UploadFile = File(...), db: Session = Depends(get_public_db), employee: Employee = Depends(require_manager_or_admin)):
+    """Stores a PNG or JPEG signature image of up to 2 MB and makes it the company signature for PDFs."""
+    url, _ = await _store_image(file, "signature")
+    tenant = _tenant_row(db, employee)
+    previous = tenant.signature_url
+    tenant.signature_url = url
+    db.commit()
+    folder = Path(UPLOAD_DIR)
+    if previous and previous.startswith("/uploads/signature-"):
         (folder / Path(previous).name).unlink(missing_ok=True)
     return _company(tenant)

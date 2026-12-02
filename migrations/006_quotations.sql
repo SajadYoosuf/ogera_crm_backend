@@ -1,39 +1,6 @@
--- Migration 006 — Consumer quotations (quote_sequences, quotations, quotation_items)
--- ==================================================================================
--- Creates the quotation tables in ONE tenant schema. Spec: docs/quotations-consumer-spec.md.
---   quote_sequences   per-year counter used to allocate quote_no (QT-YYYY-NNNN) without gaps
---   quotations        one row per quote; status draft | sent | accepted | rejected | expired | deleted
---   quotation_items   product lines of a quote, with price snapshots
---
--- Additive only: no drops, no data changes, no changes to existing tables.
--- Idempotent: every statement is CREATE TABLE/INDEX IF NOT EXISTS, and the whole script runs
--- in one transaction.
---
--- Differences from the spec SQL (all deliberate):
---   - File number is 006, because 005 is already taken by 005_import_mysql_products_sales.py.
---   - status also allows 'deleted' (the spec's DELETE endpoint is a soft delete that sets
---     status = 'deleted', but its CHECK list left that value out).
---   - 'expired' is allowed by the CHECK but the app derives it at read time for MVP; the
---     database row stays 'sent'.
---
--- Requires: the tenant schema already has contacts, leads, employees, products and sales
--- (created by tenant provisioning and migrations 001, 003 and 004).
---
--- RUN ON A LOCAL DATABASE ONLY. Never run this against the live shared database from .env
--- without a backup, a review of the SQL, and explicit approval.
---
--- Usage: works in any SQL client (pgAdmin, DBeaver, psql). No psql-only commands.
---   1. Find-and-replace the word  ventino  with your tenant schema name in the
---      SET LOCAL line below (lowercase letters, digits, underscores only).
---   2. Run the whole script in one go. It is one transaction: if any statement
---      fails, everything is rolled back.
-
 BEGIN;
-SET LOCAL search_path TO ventino;
+SET LOCAL search_path TO ajmi_puttopodi;   -- ← replace with your actual schema name if different
 
--- ─────────────────────────────────────────────────────────────────────────────
--- 1. quote_sequences  (one row per year; allocated with SELECT ... FOR UPDATE)
--- ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS quote_sequences (
     id        BIGSERIAL PRIMARY KEY,
     year      INTEGER   NOT NULL,
@@ -42,9 +9,6 @@ CREATE TABLE IF NOT EXISTS quote_sequences (
     CONSTRAINT ck_quote_sequences_last_seq_nonneg CHECK (last_seq >= 0)
 );
 
--- ─────────────────────────────────────────────────────────────────────────────
--- 2. quotations
--- ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS quotations (
     id              BIGSERIAL     PRIMARY KEY,
     quote_no        VARCHAR(32)   NOT NULL UNIQUE,
@@ -74,9 +38,6 @@ CREATE TABLE IF NOT EXISTS quotations (
     CONSTRAINT ck_quotations_total_nonneg    CHECK (total_amount >= 0)
 );
 
--- ─────────────────────────────────────────────────────────────────────────────
--- 3. quotation_items
--- ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS quotation_items (
     id            BIGSERIAL     PRIMARY KEY,
     quotation_id  BIGINT        NOT NULL REFERENCES quotations(id) ON DELETE CASCADE,
@@ -90,14 +51,9 @@ CREATE TABLE IF NOT EXISTS quotation_items (
     CONSTRAINT ck_quotation_items_quantity_positive CHECK (quantity > 0),
     CONSTRAINT ck_quotation_items_unit_price_nonneg CHECK (unit_price >= 0),
     CONSTRAINT ck_quotation_items_discount_nonneg   CHECK (discount >= 0),
-    CONSTRAINT ck_quotation_items_line_total_nonneg CHECK (line_total >= 0),
-    CONSTRAINT ck_quotation_items_line_total
-        CHECK (line_total = ROUND(quantity * unit_price - discount, 2))
+    CONSTRAINT ck_quotation_items_line_total_nonneg CHECK (line_total >= 0)
 );
 
--- ─────────────────────────────────────────────────────────────────────────────
--- 4. Indexes
--- ─────────────────────────────────────────────────────────────────────────────
 CREATE INDEX IF NOT EXISTS idx_quotations_contact_id      ON quotations(contact_id);
 CREATE INDEX IF NOT EXISTS idx_quotations_created_by      ON quotations(created_by);
 CREATE INDEX IF NOT EXISTS idx_quotations_status          ON quotations(status);

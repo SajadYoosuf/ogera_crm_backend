@@ -95,15 +95,16 @@ def get_current_user(request: Request, credentials=Depends(security)) -> Employe
 
     try:
         with get_session_for_schema(tenant_schema) as db:
-            employee = db.scalar(select(Employee).where(Employee.id == employee_id))
-            role_slug: Optional[str] = None
-            role_permissions: dict = {}
-            role_see_all = False
-            if employee:
-                role = db.scalar(select(Role).where(Role.id == employee.role_id))
-                role_slug = role.slug if role else None
-                role_permissions = dict(role.permissions or {}) if role else {}
-                role_see_all = bool(role.see_all_records) if role else False
+            # One round trip for the employee and their role (LEFT OUTER JOIN keeps employees with no role)
+            row = db.execute(
+                select(Employee, Role.slug, Role.permissions, Role.see_all_records)
+                .outerjoin(Role, Role.id == Employee.role_id)
+                .where(Employee.id == employee_id)
+            ).first()
+            employee = row[0] if row else None
+            role_slug: Optional[str] = row[1] if row else None
+            role_permissions: dict = dict(row[2] or {}) if row and row[2] else {}
+            role_see_all = bool(row[3]) if row and row[3] is not None else False
     except OperationalError as exc:
         logger.error("TOKEN — DB error: %s", exc)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,

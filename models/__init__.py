@@ -34,6 +34,9 @@ from .sale_sequence import SaleSequence
 from .quote_sequence import QuoteSequence
 from .quotation import Quotation
 from .quotation_item import QuotationItem
+from .whatsapp_config import WhatsAppConfig, WhatsAppTenantMap
+from .whatsapp_template import WhatsAppTemplate
+from .followup_settings import FollowupSettings
 
 __all__ = [
     "Lead",
@@ -72,4 +75,8 @@ __all__ = [
     "QuoteSequence",
     "Quotation",
     "QuotationItem",
+    "WhatsAppConfig",
+    "WhatsAppTenantMap",
+    "WhatsAppTemplate",
+    "FollowupSettings",
 ]

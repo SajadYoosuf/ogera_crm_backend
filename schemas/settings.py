@@ -49,11 +49,21 @@ class EnumReorder(BaseModel):
 class CompanyResponse(BaseModel):
     company_name: str
     company_logo_url: str | None = None
+    company_signature_url: str | None = None
+    address: str | None = None
+    pan: str | None = None
+    phone: str | None = None
+    email: str | None = None
 
 
 class CompanyUpdate(BaseModel):
     company_name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
     company_logo_url: Annotated[str, Field(max_length=500)] | None = None  # "" removes the logo
+    company_signature_url: Annotated[str, Field(max_length=500)] | None = None  # "" removes the signature
+    address: Annotated[str, Field(max_length=500)] | None = None
+    pan: Annotated[str, Field(max_length=20)] | None = None
+    phone: Annotated[str, Field(max_length=30)] | None = None
+    email: Annotated[str, Field(max_length=120)] | None = None
 
     @field_validator("company_name", mode="after")
     @classmethod

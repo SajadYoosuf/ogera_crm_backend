@@ -36,7 +36,7 @@ PURGE_DAYS = 30
 # Live stream: the server checks the database for this user's new rows and pushes them.
 # A connection closes after STREAM_LIFETIME_S; the client reconnects on its own.
 STREAM_INTERVAL_S = 3.0
-STREAM_LIFETIME_S = 600.0
+STREAM_LIFETIME_S = 240.0
 STREAM_HEARTBEAT_S = 15.0
 # Rows committed slightly late still get pushed: each check looks back this far and skips ids already sent.
 STREAM_LOOKBACK = datetime.timedelta(minutes=2)

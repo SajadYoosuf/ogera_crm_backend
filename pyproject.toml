@@ -19,6 +19,7 @@ dependencies = [
     "python-jose[cryptography]>=3.5.0",
     "python-multipart>=0.0.34",
     "reportlab>=5.1.2",
+    "alembic>=1.14.0",
     "sqlalchemy>=2.1.9",
     "sqlmodel>=0.0.50",
     "uvicorn[standard]>=0.54.0",

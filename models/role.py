@@ -1,73 +1,45 @@
 """
-Role model — SQLModel.
+Role model.
 
-What is a Role?
-  A role is a named permission level assigned to every employee.
-  Examples: "admin", "manager", "sales_executive", or custom roles.
-
-Multi-tenant note:
-  No schema in __table_args__ — this table lives in whichever schema the connection's
-  search_path is set to (e.g. ventino.roles). Same as employees.
+No schema in __table_args__ — lives in whichever schema the connection's
+search_path is set to (e.g. ventino.roles).
 
 Columns:
   slug      — machine-readable key (unique); used for permission checks in code.
-               Set once at creation; never changes.
   name      — human-readable label (unique).
   is_active — 0 = hidden from the "assign role" dropdown; employees keep their role.
   parent_id, is_system, description, see_all_records, permissions — added by
             scripts/migrations/002_roles_permissions.sql.
 """
 import datetime
-from typing import Optional
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, JSON, SmallInteger, String, func
-from sqlmodel import SQLModel, Field
+from sqlalchemy import Boolean, DateTime, ForeignKey, JSON, SmallInteger, String, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from database import Base
 
 
-class Role(SQLModel, table=True):
+class Role(Base):
     __tablename__ = "roles"
 
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
 
     # Machine-readable key used in permission checks. e.g. "admin", "manager".
-    slug: str = Field(max_length=40, unique=True)
+    slug: Mapped[str] = mapped_column(String(40), unique=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    is_active: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="1")
 
-    name: str = Field(max_length=80, unique=True)
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("roles.id", ondelete="SET NULL"), nullable=True
+    )
+    is_system: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0")
+    description: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    is_active: int = Field(
-        default=1,
-        sa_column=Column("is_active", SmallInteger, nullable=False, server_default="1"),
-    )
-
-    # Columns added by scripts/migrations/002_roles_permissions.sql.
-    parent_id: Optional[int] = Field(
-        default=None,
-        sa_column=Column("parent_id", ForeignKey("roles.id", ondelete="SET NULL"), nullable=True),
-    )
-    is_system: int = Field(
-        default=0,
-        sa_column=Column("is_system", SmallInteger, nullable=False, server_default="0"),
-    )
-    description: Optional[str] = Field(
-        default=None,
-        sa_column=Column("description", String(255), nullable=True),
-    )
     # Heads (admin/manager) see every record; everyone else sees only what is assigned to them.
-    see_all_records: bool = Field(
-        default=False,
-        sa_column=Column("see_all_records", Boolean, nullable=False, server_default="false"),
-    )
-    permissions: dict = Field(
-        default_factory=dict,
-        sa_column=Column("permissions", JSON, nullable=False, server_default="{}"),
-    )
+    see_all_records: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    permissions: Mapped[dict] = mapped_column(JSON, nullable=False, server_default="{}")
 
-    created_at: datetime.datetime = Field(
-        sa_column=Column("created_at", DateTime, nullable=False, server_default=func.now())
-    )
-    updated_at: datetime.datetime = Field(
-        sa_column=Column(
-            "updated_at", DateTime, nullable=False,
-            server_default=func.now(), onupdate=func.now(),
-        )
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
     )

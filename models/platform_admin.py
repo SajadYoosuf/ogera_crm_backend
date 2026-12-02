@@ -9,24 +9,23 @@ No password is stored in code, in .env or in git.
 """
 import datetime
 import os
-from typing import Optional
 
-from sqlalchemy import Column, DateTime, func
-from sqlmodel import SQLModel, Field
+from sqlalchemy import Boolean, DateTime, String, func
+from sqlalchemy.orm import Mapped, mapped_column
 
-_PUBLIC_SCHEMA = {} if os.getenv("DATABASE_URL", "").startswith("sqlite") else {"schema": "public"}
+from database import Base
+
+_PUBLIC = {} if os.getenv("DATABASE_URL", "").startswith("sqlite") else {"schema": "public"}
 
 
-class PlatformAdmin(SQLModel, table=True):
+class PlatformAdmin(Base):
     __tablename__ = "platform_admins"
-    __table_args__ = _PUBLIC_SCHEMA
+    __table_args__ = _PUBLIC
 
-    id: Optional[int] = Field(default=None, primary_key=True)
-    email: str = Field(max_length=180, unique=True)
-    name: str = Field(max_length=120)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(180), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
     # argon2 hash, never the plain password.
-    password_hash: str = Field(max_length=255)
-    is_active: bool = Field(default=True)
-    created_at: datetime.datetime = Field(
-        sa_column=Column("created_at", DateTime, nullable=False, server_default=func.now())
-    )
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
