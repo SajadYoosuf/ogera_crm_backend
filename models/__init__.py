@@ -31,6 +31,9 @@ from .sale import Sale
 from .sale_item import SaleItem
 from .sale_payment import SalePayment
 from .sale_sequence import SaleSequence
+from .quote_sequence import QuoteSequence
+from .quotation import Quotation
+from .quotation_item import QuotationItem
 
 __all__ = [
     "Lead",
@@ -66,4 +69,7 @@ __all__ = [
     "SaleItem",
     "SalePayment",
     "SaleSequence",
+    "QuoteSequence",
+    "Quotation",
+    "QuotationItem",
 ]
