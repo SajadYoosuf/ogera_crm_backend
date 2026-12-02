@@ -22,7 +22,7 @@ class TicketCreate(BaseModel):
     priority: TicketPriority = "medium"
     category: str | None = Field(default=None, max_length=100)
     contact_id: int | None = None
-    assigned_to: int | None = None
+    assignee_id: int | None = None
 
 
 class TicketUpdate(BaseModel):

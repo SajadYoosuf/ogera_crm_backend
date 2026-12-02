@@ -229,7 +229,7 @@ def create_ticket(
         priority=body.priority,
         category=body.category,
         contact_id=body.contact_id,
-        assigned_to=body.assigned_to,
+        assigned_to=body.assignee_id,
         created_by=current_user.id,
     )
     db.add(ticket)
@@ -242,10 +242,10 @@ def create_ticket(
         changed_by_id=current_user.id,
     ))
 
-    if body.assigned_to:
+    if body.assignee_id:
         db.add(TicketAssignment(
             ticket_id=ticket.id,
-            assignee_id=body.assigned_to,
+            assignee_id=body.assignee_id,
             assigned_by_id=current_user.id,
         ))
 
