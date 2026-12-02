@@ -37,6 +37,7 @@ from .quotation_item import QuotationItem
 from .whatsapp_config import WhatsAppConfig, WhatsAppTenantMap
 from .whatsapp_template import WhatsAppTemplate
 from .followup_settings import FollowupSettings
+from .ticket import Ticket, TicketComment, TicketAssignment, TicketStatusHistory, SLAPolicy
 
 __all__ = [
     "Lead",
@@ -79,4 +80,9 @@ __all__ = [
     "WhatsAppTenantMap",
     "WhatsAppTemplate",
     "FollowupSettings",
+    "Ticket",
+    "TicketComment",
+    "TicketAssignment",
+    "TicketStatusHistory",
+    "SLAPolicy",
 ]
