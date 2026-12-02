@@ -582,14 +582,23 @@ def bulk_soft_delete_leads(db: Session, **filters) -> int:
 
 # ── Convert to Contact ────────────────────────────────────────────────────────
 
-def convert_lead(db: Session, lead_id: int, current_user_id: int) -> dict:
+def convert_lead(
+    db: Session,
+    lead_id: int,
+    current_user_id: int,
+    contact_type: str = "consumer",
+    name_override: str | None = None,
+    phone_override: str | None = None,
+    address_override: str | None = None,
+    district: str | None = None,
+) -> dict:
     """
     Convert a lead into a Contact.
 
     HOW IT WORKS:
       1. Check the lead exists and hasn't already been converted.
       2. If a contact with the same phone already exists, link to it without creating a duplicate.
-      3. Otherwise create a new Contact row from the lead's data.
+      3. Otherwise create a new Contact row from the lead's data, applying any form overrides.
       4. Update the lead: status="converted", contact_id, converted_at.
 
     TRANSACTION:
@@ -599,8 +608,11 @@ def convert_lead(db: Session, lead_id: int, current_user_id: int) -> dict:
 
     WHAT IS CREATED:
       A new Contact row with:
-        - name = "{first_name} {last_name}"
-        - phone, phone_key (from lead)
+        - name = form name if provided, else "{first_name} {last_name}" from lead
+        - phone = form phone if provided, else lead phone
+        - address = form address if provided, else lead address
+        - district = form district (leads have no district column, so always from form)
+        - contact_type = from form (consumer or partner)
         - notes (from lead)
         - assigned_to (from lead)
         - created_by = current_user_id
@@ -614,15 +626,20 @@ def convert_lead(db: Session, lead_id: int, current_user_id: int) -> dict:
     if lead.status == "converted":
         raise HTTPException(status_code=409, detail="Lead has already been converted")
 
+    # Resolve final phone: form override takes precedence over lead phone.
+    # Recompute phone_key when overridden so dedup still works.
+    final_phone = phone_override or lead.phone or ""
+    final_phone_key = compute_phone_key(final_phone) if final_phone else (lead.phone_key or "")
+
     # Check if a live contact with the same phone already exists.
     # This avoids creating a duplicate when the same person was both a lead and an
     # existing contact (e.g. they were manually added before the lead came in).
     existing: Contact | None = None
-    if lead.phone_key:
+    if final_phone_key:
         existing = (
             db.query(Contact)
             .filter(
-                Contact.phone_key == lead.phone_key,
+                Contact.phone_key == final_phone_key,
                 Contact.deleted_at.is_(None),
             )
             .first()
@@ -633,17 +650,24 @@ def convert_lead(db: Session, lead_id: int, current_user_id: int) -> dict:
         contact_id = existing.id
         created = False
     else:
-        # Build the full name from first_name + last_name fields on the lead.
-        name_parts = [p for p in [getattr(lead, "first_name", None), getattr(lead, "last_name", None)] if p]
-        full_name = " ".join(name_parts).strip() or None
+        # Build the full name: use form override if provided, else lead name parts.
+        if name_override and name_override.strip():
+            full_name = name_override.strip()
+        else:
+            name_parts = [p for p in [getattr(lead, "first_name", None), getattr(lead, "last_name", None)] if p]
+            full_name = " ".join(name_parts).strip() or None
+
+        # Address: form override takes precedence over what the lead stored.
+        final_address = address_override if address_override and address_override.strip() else getattr(lead, "address", None)
 
         new_contact = Contact(
             name=full_name,
-            phone=lead.phone or "",
-            phone_key=lead.phone_key or "",
-            contact_type="consumer",
+            phone=final_phone,
+            phone_key=final_phone_key,
+            contact_type=contact_type,
             notes=lead.notes,
-            address=getattr(lead, "address", None),
+            address=final_address,
+            district=district if district and district.strip() else None,
             assigned_to=lead.assigned_to,
             created_by=current_user_id,
             lead_source_id=getattr(lead, "source_id", None),

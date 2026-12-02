@@ -39,6 +39,7 @@ from schemas.lead import (
     BulkAssignResponse,
     BulkDeleteLeadsRequest,
     BulkDeleteLeadsResponse,
+    ConvertLeadRequest,
     ConvertLeadResponse,
     LeadCreate,
     LeadListResponse,
@@ -538,21 +539,40 @@ def bulk_delete_leads(
 
 
 @router.post("/{lead_id}/convert", response_model=ConvertLeadResponse, summary="Convert lead to Contact")
-def convert_lead(lead_id: int, current_user: Employee = Depends(get_current_user)):
+def convert_lead(
+    lead_id: int,
+    body: ConvertLeadRequest = None,
+    current_user: Employee = Depends(get_current_user),
+):
     """
     Convert a lead into a full Contact.
+
+    Accepts an optional JSON body with overrides for contact_type, name, phone,
+    address, and district. All fields fall back to the lead's own data when omitted.
+    district is never on a lead row, so it only reaches the contact via this body.
 
     If a contact with the same phone number already exists, the lead is linked to
     that contact instead of creating a duplicate.
 
     After conversion, navigate the user to /contacts/{contact_id}.
     """
+    if body is None:
+        body = ConvertLeadRequest()
     schema = current_user._tenant_schema
     try:
         with get_session_for_schema(schema) as db:
             lead = lead_svc.get_lead(db, lead_id)
             ensure_can_work_lead(current_user, lead)
-            result = lead_svc.convert_lead(db, lead_id, current_user.id)
+            result = lead_svc.convert_lead(
+                db,
+                lead_id,
+                current_user.id,
+                contact_type=body.contact_type,
+                name_override=body.name,
+                phone_override=body.phone,
+                address_override=body.address,
+                district=body.district,
+            )
             try:
                 db.commit()
             except SQLAlchemyError as exc:

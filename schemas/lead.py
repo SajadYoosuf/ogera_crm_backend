@@ -151,6 +151,27 @@ class LeadStatusOption(BaseModel):
     label: str = Field(validation_alias="name", serialization_alias="label")
 
 
+class ConvertLeadRequest(BaseModel):
+    """
+    Optional overrides sent by the frontend when converting a lead to a Contact.
+
+    All fields are optional — if omitted, the backend falls back to the lead's own data.
+    district is never on the lead row, so it only comes from this body.
+    """
+    contact_type: str = Field(default="consumer", pattern="^(consumer|partner)$")
+    name: str | None = Field(default=None, min_length=1, max_length=150)
+    phone: str | None = Field(default=None, max_length=30)
+    address: str | None = Field(default=None, max_length=500)
+    district: str | None = Field(default=None, max_length=80)
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _clean(cls, v: str | None) -> str | None:
+        if v is None or str(v).strip() == "":
+            return None
+        return clean_phone(str(v))
+
+
 class ConvertLeadResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     lead_id: int
