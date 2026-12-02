@@ -9,7 +9,7 @@
 ## 1. What this feature does
 
 A staff member creates a price quote for a consumer contact while they are
-in the **Negotiation** pipeline stage. The quote lists products (from the
+in the **Quotation** pipeline stage (the quote has been sent and the contact is waiting for a reply). The quote lists products (from the
 contact's existing product list), their quantities, unit prices, and
 discounts. The staff member shares it with the customer (PDF via WhatsApp
 or in person). The customer responds — accepted or rejected — and the staff
@@ -22,11 +22,12 @@ member records that outcome. An accepted quote auto-moves the contact to
 
 | Event | Contact stage |
 |---|---|
-| Quote created (draft) | `negotiation` — no change |
-| Quote marked Sent | `negotiation` — no change |
+| Contact moved into `quotation` stage | Popup "Create a quote?" — no stage change |
+| Quote created (draft) | `quotation` — no change |
+| Quote marked Sent | `quotation` — no change (3-day follow-up clock runs) |
 | Quote marked Accepted | → **`won`** (automatic) |
-| Quote marked Rejected | → **`negotiation`** (automatic, stays open) |
-| Quote expires (`valid_until` passed, status = Sent) | `negotiation` — no stage change |
+| Quote marked Rejected | → **`negotiation`** (automatic, price talks continue) |
+| Quote expires (`valid_until` passed, status = Sent) | `quotation` — no stage change |
 | Sale created from accepted quote | stays `won` |
 
 **Note:** `won` can exist before a sale exists (accepted quote not yet
@@ -350,10 +351,10 @@ Not recommended for a document the customer reads.
 
 ## 9. User stories — end to end
 
-### US-Q01 · Staff creates a draft quote at Negotiation
+### US-Q01 · Staff creates a draft quote at Quotation
 
 **Actor:** Staff  
-**Precondition:** Contact is in `negotiation` stage. Contact has at least one product in their product list.
+**Precondition:** Contact is in `quotation` stage (or `negotiation` after a rejection). Contact has at least one product in their product list.
 
 1. Staff opens the contact detail → Quotations tab → **New Quote**.
 2. The form pre-loads all `contact_products` for this contact as line items (product_name from snapshot, unit_price from `unit_price_snapshot`).
@@ -385,7 +386,7 @@ Not recommended for a document the customer reads.
 2. Backend: sets `status=sent`, `sent_at=now()`.
 3. Staff downloads the PDF → **Download PDF** button fetches `/quotations/{id}/pdf`.
 4. Staff shares the PDF with the customer via WhatsApp (manual for MVP).
-5. Contact stage stays `negotiation`.
+5. Contact stage stays `quotation`.
 
 ---
 

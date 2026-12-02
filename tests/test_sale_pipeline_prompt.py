@@ -159,3 +159,54 @@ def test_sale_prefill_returns_products_with_offer_prices(client, login, lead_sou
     assert item["notes"] == "blue, delivered"
     assert Decimal(item["list_price"]) == Decimal("1000.00")
     assert Decimal(item["unit_price"]) == Decimal("900.00")
+
+
+# ── US-A1-01: stage move to `quotation` returns quotation_prompt ──────────────
+
+def test_move_to_quotation_returns_quotation_prompt(client, login, lead_source_id):
+    """US-A1-01: moving a consumer to the Quotation stage signals the frontend to offer creating a quote."""
+    admin_headers, admin = login("admin")
+    phone = next(_PHONES)
+    contact_id = client.post(
+        "/api/v1/contacts",
+        json={"contact_type": "consumer", "name": "Quotation Prompt", "phone": phone, "district": "Calicut",
+              "address": "House 1", "lead_source_id": lead_source_id("meta"),
+              "consumer_profile": {"house_stage": "ready"}, "assigned_to": admin["id"]},
+        headers=admin_headers,
+    ).json()["id"]
+
+    quot_stage_id = _stage_id("quotation")
+    r = client.post(f"/api/v1/contacts/{contact_id}/stage",
+                    json={"stage_id": quot_stage_id}, headers=admin_headers)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["quotation_prompt"] is True, "expected quotation_prompt=True when moving to quotation stage"
+    assert body["sale_prompt"] is False, "sale_prompt must stay False on quotation move"
+
+
+def test_move_to_non_quotation_stage_has_no_quotation_prompt(client, login, lead_source_id):
+    """Moving to a stage other than quotation must not set quotation_prompt."""
+    admin_headers, admin = login("admin")
+    phone = next(_PHONES)
+    contact_id = client.post(
+        "/api/v1/contacts",
+        json={"contact_type": "consumer", "name": "No Quot Prompt", "phone": phone, "district": "Calicut",
+              "address": "House 1", "lead_source_id": lead_source_id("meta"),
+              "consumer_profile": {"house_stage": "ready"}, "assigned_to": admin["id"]},
+        headers=admin_headers,
+    ).json()["id"]
+
+    with SessionLocal() as db:
+        early_stage = db.scalar(
+            select(PipelineStage.id).where(
+                PipelineStage.contact_type == "consumer",
+                PipelineStage.is_active == 1,
+                PipelineStage.slug.notin_(["quotation", "won"]),
+            ).order_by(PipelineStage.id)
+        )
+    r = client.post(f"/api/v1/contacts/{contact_id}/stage",
+                    json={"stage_id": early_stage}, headers=admin_headers)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["quotation_prompt"] is False
+    assert body["sale_prompt"] is False

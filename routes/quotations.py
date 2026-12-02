@@ -205,7 +205,10 @@ def post_accept(
         db.rollback()
         logger.error("accept quote — database error: %s", exc)
         raise HTTPException(status_code=503, detail="Server unavailable, please retry in a moment.")
-    return build_quote_response(db, quote)
+    response = build_quote_response(db, quote)
+    # US-A2-02: accept moved the contact to `won`; same semantics as the manual Won move.
+    response["sale_prompt"] = True
+    return response
 
 
 @router.post("/{quote_id}/reject", response_model=QuotationResponse, status_code=200,

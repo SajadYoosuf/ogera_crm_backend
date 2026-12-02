@@ -359,6 +359,8 @@ class TestAcceptQuote:
         body = r.json()
         assert body["status"] == "accepted"
         assert body["accepted_at"] is not None
+        # US-A2-02: accept signals the frontend to offer a sale
+        assert body["sale_prompt"] is True
 
     def test_draft_cannot_be_accepted(self, client, login, lead_source_id):
         anu_h, anu = login("anu")
@@ -366,6 +368,15 @@ class TestAcceptQuote:
         q = _create_quote(client, anu_h, contact_id)
         r = client.post(f"{QUOTES}/{q['id']}/accept", headers=anu_h)
         assert r.status_code == 409
+
+    def test_send_does_not_return_sale_prompt(self, client, login, lead_source_id):
+        """US-A2-02 must only fire on accept, not on send."""
+        anu_h, anu = login("anu")
+        contact_id = _create_consumer_contact(client, anu_h, lead_source_id, anu["id"])
+        q = _create_quote(client, anu_h, contact_id)
+        r = client.post(f"{QUOTES}/{q['id']}/send", headers=anu_h)
+        assert r.status_code == 200
+        assert r.json().get("sale_prompt", False) is False
 
 
 # ── POST /quotations/{id}/reject ──────────────────────────────────────────────

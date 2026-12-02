@@ -1239,6 +1239,7 @@ def set_contact_stage(
     db.commit()
     db.refresh(row)
     # BE-23: moving to `won` asks the frontend to offer a sale. Nothing is created here.
+    # US-A1-01: moving to `quotation` asks the frontend to offer a new quote. Nothing is created here.
     return ContactStageMoveResponse(
         stage_id=stage.id,
         stage_slug=stage.slug,
@@ -1247,6 +1248,7 @@ def set_contact_stage(
         changed_at=row.changed_at,
         contact_id=contact_id,
         sale_prompt=stage.slug == "won",
+        quotation_prompt=stage.slug == "quotation",
     )
 
 

@@ -259,6 +259,8 @@ class ContactStageMoveResponse(ContactStageResponse):
     contact_id: int
     # True when the new stage is `won`: the frontend offers to create a sale. Creates nothing.
     sale_prompt: bool = False
+    # True when the new stage is `quotation` (US-A1-01): the frontend offers to create a quote. Creates nothing.
+    quotation_prompt: bool = False
 
 
 class ContactListItem(BaseModel):

@@ -75,6 +75,9 @@ class QuotationResponse(BaseModel):
     created_at: datetime.datetime
     sale_id: int | None
     items: list[QuotationItemResponse]
+    # US-A2-02: True only in the POST /accept response. The contact has just moved to `won`
+    # and the frontend should offer to create a sale. Creates nothing.
+    sale_prompt: bool = False
 
     model_config = {"from_attributes": True}
 
