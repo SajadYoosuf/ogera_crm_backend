@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from auth import get_current_user, require_roles
 from auth import get_tenant_db
-from models import Employee
+from models import Contact, Employee, Interaction, Role
 from models.staff_location import StaffLocation
 from models.staff_location_history import StaffLocationHistory
 
@@ -161,21 +161,55 @@ def _manager(current_user: Employee = Depends(require_roles("admin", "manager"))
     return current_user
 
 
+def _haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = phi2 - phi1
+    dlam = math.radians(lng2 - lng1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2) ** 2
+    return 6371000 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
 @router.get("/locations/live", response_model=list[LiveStaffResponse], dependencies=[Depends(_manager)])
 def get_live_staff(db: Session = Depends(get_tenant_db)):
     rows = (
         db.query(StaffLocation, Employee)
         .join(Employee, Employee.id == StaffLocation.employee_id)
-        .filter(Employee.is_active == 1, Employee.deleted_at.is_(None))
+        .join(Role, Role.id == Employee.role_id)
+        .filter(
+            Employee.is_active == 1,
+            Employee.deleted_at.is_(None),
+            Role.slug == "sales_executive",
+        )
         .order_by(Employee.name.asc())
         .all()
     )
+
+    recent_pings: dict[int, list[StaffLocationHistory]] = {}
+    if rows:
+        history = (
+            db.query(StaffLocationHistory)
+            .filter(StaffLocationHistory.employee_id.in_([employee.id for _, employee in rows]))
+            .order_by(StaffLocationHistory.employee_id, StaffLocationHistory.recorded_at.desc())
+            .all()
+        )
+        for ping in history:
+            bucket = recent_pings.setdefault(ping.employee_id, [])
+            if len(bucket) < 2:
+                bucket.append(ping)
 
     now = datetime.datetime.utcnow()
     result = []
     for index, (location, employee) in enumerate(rows):
         age = (now - location.recorded_at).total_seconds()
-        state = "connection_lost" if age > 180 else "moving"
+        if age > 180:
+            state = "connection_lost"
+        else:
+            pings = recent_pings.get(employee.id, [])
+            moved = (
+                _haversine_m(pings[0].latitude, pings[0].longitude, pings[1].latitude, pings[1].longitude)
+                if len(pings) == 2 else 0.0
+            )
+            state = "moving" if moved >= 50 else "idle"
         result.append(LiveStaffResponse(
             userId=employee.id,
             name=employee.name or "Ogera user",
@@ -263,3 +297,103 @@ def get_staff_history(userId: int, date: str, db: Session = Depends(get_tenant_d
         firstSeen=points[0].recordedAt if points else None,
         lastSeen=points[-1].recordedAt if points else None,
     )
+
+
+class TimelineEvent(BaseModel):
+    type: str
+    timestamp: datetime.datetime
+    label: str
+    lat: float | None
+    lng: float | None
+    entity_id: int
+    entity_type: str
+
+
+class DayTimelineResponse(BaseModel):
+    route: list[RoutePointResponse]
+    events: list[TimelineEvent]
+
+
+EVENT_MATCH_WINDOW = datetime.timedelta(minutes=20)
+
+
+def _nearest_ping(timestamp: datetime.datetime, route: list[StaffLocationHistory]) -> StaffLocationHistory | None:
+    best = None
+    best_gap = EVENT_MATCH_WINDOW
+    for ping in route:
+        gap = abs(ping.recorded_at - timestamp)
+        if gap <= best_gap:
+            best, best_gap = ping, gap
+    return best
+
+
+@router.get(
+    "/locations/day-timeline",
+    response_model=DayTimelineResponse,
+    dependencies=[Depends(_manager)],
+    summary="Route and contact/activity events for one staff member on a day",
+)
+def get_day_timeline(userId: int, date: str, db: Session = Depends(get_tenant_db)):
+    try:
+        day = datetime.date.fromisoformat(date)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail="date must be YYYY-MM-DD") from error
+    start = datetime.datetime.combine(day, datetime.time.min)
+    end = start + datetime.timedelta(days=1)
+
+    pings = (
+        db.query(StaffLocationHistory)
+        .filter(
+            StaffLocationHistory.employee_id == userId,
+            StaffLocationHistory.recorded_at >= start,
+            StaffLocationHistory.recorded_at < end,
+        )
+        .order_by(StaffLocationHistory.recorded_at.asc())
+        .all()
+    )
+    route = [RoutePointResponse(
+        latitude=ping.latitude,
+        longitude=ping.longitude,
+        recordedAt=ping.recorded_at,
+        state="saved",
+    ) for ping in pings]
+
+    contacts = (
+        db.query(Contact)
+        .filter(Contact.created_by == userId, Contact.created_at >= start, Contact.created_at < end)
+        .all()
+    )
+    interactions = (
+        db.query(Interaction)
+        .filter(
+            Interaction.done_by == userId,
+            Interaction.kind == "log",
+            Interaction.logged_at >= start,
+            Interaction.logged_at < end,
+        )
+        .all()
+    )
+
+    events: list[TimelineEvent] = []
+    for contact in contacts:
+        events.append(TimelineEvent(
+            type="contact_added",
+            timestamp=contact.created_at,
+            label=contact.name or "Contact",
+            lat=None, lng=None,
+            entity_id=contact.id,
+            entity_type="contact",
+        ))
+    for interaction in interactions:
+        match = _nearest_ping(interaction.logged_at, pings)
+        events.append(TimelineEvent(
+            type="field_visit" if interaction.activity_type == "field_visit" else "activity",
+            timestamp=interaction.logged_at,
+            label=interaction.custom_label or interaction.activity_type or "Activity",
+            lat=match.latitude if match else None,
+            lng=match.longitude if match else None,
+            entity_id=interaction.entity_id,
+            entity_type=interaction.entity_type,
+        ))
+    events.sort(key=lambda event: event.timestamp)
+    return DayTimelineResponse(route=route, events=events)

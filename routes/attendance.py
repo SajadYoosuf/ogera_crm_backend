@@ -20,10 +20,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from auth import get_current_user
+from auth import get_current_user, require_roles
 from business_time import ist_now, today_ist
 from auth import get_tenant_db
-from models import Employee
+from models import Employee, Role
 from models.attendance import StaffAttendance
 
 router = APIRouter(prefix="/attendance", tags=["attendance"], dependencies=[Depends(get_current_user)])
@@ -110,6 +110,9 @@ def checkin(
     GPS coordinates are optional — send them when the app has location permission.
     Returns 409 when the employee has already checked in today.
     """
+    if getattr(current_user, "_role_slug", None) != "sales_executive":
+        raise HTTPException(status_code=403, detail="Check-in is only available for field staff.")
+
     existing = _today_record(db, current_user.id)
     if existing:
         raise HTTPException(status_code=409, detail="Already checked in today")
@@ -156,3 +159,78 @@ def checkout(
     record.checkout_at = ist_now()
     db.commit()
     return _to_response(record)
+
+
+class AttendanceListRow(BaseModel):
+    employee_id: int
+    name: str
+    status: str
+    checkin_at: datetime.datetime | None
+    checkout_at: datetime.datetime | None
+    duration_minutes: int | None
+
+
+@router.get(
+    "/list",
+    response_model=list[AttendanceListRow],
+    summary="Field staff attendance for a date (admin/manager)",
+    dependencies=[Depends(require_roles("admin", "manager"))],
+)
+def list_attendance(
+    date: str | None = None,
+    db: Session = Depends(get_tenant_db),
+):
+    """
+    Lists every active sales_executive with their attendance for the date.
+    status: "absent" (no record), "active" (checked in, not out), "checked_out" (duration set).
+    Date defaults to today (IST); any past date is allowed.
+    """
+    if date is None:
+        day = today_ist()
+    else:
+        try:
+            day = datetime.date.fromisoformat(date)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="date must be YYYY-MM-DD") from error
+
+    staff = (
+        db.query(Employee)
+        .join(Role, Role.id == Employee.role_id)
+        .filter(
+            Role.slug == "sales_executive",
+            Employee.is_active == 1,
+            Employee.deleted_at.is_(None),
+        )
+        .order_by(Employee.name.asc())
+        .all()
+    )
+    records = {
+        row.employee_id: row
+        for row in db.query(StaffAttendance).filter(
+            StaffAttendance.date == day,
+            StaffAttendance.employee_id.in_([employee.id for employee in staff]),
+        )
+    } if staff else {}
+
+    rows = []
+    for employee in staff:
+        record = records.get(employee.id)
+        if record is None:
+            status, duration = "absent", None
+            checkin_at = checkout_at = None
+        else:
+            checkin_at, checkout_at = record.checkin_at, record.checkout_at
+            if checkout_at is None:
+                status, duration = "active", None
+            else:
+                status = "checked_out"
+                duration = int((checkout_at - checkin_at).total_seconds() // 60)
+        rows.append(AttendanceListRow(
+            employee_id=employee.id,
+            name=employee.name or "Ogera user",
+            status=status,
+            checkin_at=checkin_at,
+            checkout_at=checkout_at,
+            duration_minutes=duration,
+        ))
+    return rows
