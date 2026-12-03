@@ -52,7 +52,7 @@ router = APIRouter(
     "/all",
     response_model=list[ContactFieldDefinitionResponse],
     summary="List ALL field definitions including inactive (admin only)",
-    dependencies=[Depends(require_roles("admin"))],
+    dependencies=[Depends(require_roles("admin","manager"))],
 )
 def list_all_field_definitions(
     db: Session = Depends(get_db),
