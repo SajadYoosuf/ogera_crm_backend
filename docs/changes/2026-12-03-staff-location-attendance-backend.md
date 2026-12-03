@@ -11,13 +11,13 @@ Task list: `docs/staff-location-attendance-tasks.md` (root of the workspace)
 - **B3 (three-state movement):** `GET /staff/locations/live` returns `connection_lost` (last ping older than 3 min), `idle` (fresh ping, under 50 m from the previous ping), or `moving` (50 m or more). Only `sales_executive` staff are listed. A staff member with only one stored ping is `idle` until a second ping arrives.
 - **B4 (manager attendance list):** new `GET /attendance/list?date=YYYY-MM-DD`, admin and manager only. Returns each active sales executive with `absent`, `active` or `checked_out` (with `duration_minutes`). Date defaults to today (IST).
 - **B5 (day timeline):** new `GET /staff/locations/day-timeline?userId=&date=`, admin and manager only. Returns the day's route plus `contact_added` events (contacts created by the user) and activity events (`kind='log'` interactions by the user). Each event takes the nearest GPS ping within 20 minutes, or `null` coordinates.
-- **Migration:** `migrations/008_tenant_staff_attendance.sql` creates `staff_attendance` in every tenant schema. It is written but not run.
+- **Migration:** `migrations/staff_location_attendance_ddl.sql` creates `roles`, `branches` and `employees` (the tables the staff tables depend on), then `staff_attendance`, `staff_locations` and `staff_location_history`, with indexes, in one tenant schema (replace `<TENANT_SCHEMA>` first). It is written but not run.
 
 ## Access / data impact
 
 - Staff location endpoints (`/staff/location*`) are open to any signed-in user for their own data, as before. The manager endpoints are admin and manager only.
 - `POST /attendance/checkin` is now blocked for all roles except `sales_executive`. Admin and manager can no longer check in.
-- `staff_attendance` does not exist in the live database yet. Until migration 008 is run, `/attendance/*` and the live-location endpoints that touch it will fail on the live database. The `staff_locations` and `staff_location_history` tables already exist.
+- No tenant tables were found in the live database when checked. Until the tenant schema is created, all `/attendance/*` and `/staff/location*` endpoints will fail there. Tables are created by `migrations/staff_location_attendance_ddl.sql` (generated, not run). The earlier note that `staff_locations` tables still exist was wrong.
 - Nothing was run against the live database.
 
 ## Verification

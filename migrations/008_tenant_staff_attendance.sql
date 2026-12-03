@@ -2,9 +2,8 @@
 -- 008_tenant_staff_attendance.sql
 -- Creates staff_attendance in every tenant schema listed in public.tenants.
 --
--- staff_locations and staff_location_history already exist in each tenant
--- schema (see docs/changes/2026-11-30-remove-staff-live-location.md), so
--- they are not created here.
+-- Superseded by migrations/staff_location_attendance_ddl.sql, which creates
+-- this table together with the live-location tables. Kept for reference only.
 --
 -- NOT RUN. Run once on the live database only after review, and test on a copy first.
 -- Uses CREATE TABLE IF NOT EXISTS, so re-running is harmless.
