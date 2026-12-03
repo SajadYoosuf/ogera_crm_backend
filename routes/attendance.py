@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from auth import get_current_user
 from business_time import ist_now, today_ist
-from database import get_tenant_db
+from auth import get_tenant_db
 from models import Employee
 from models.attendance import StaffAttendance
 

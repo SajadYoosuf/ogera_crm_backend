@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from auth import get_current_user, require_roles
-from database import get_tenant_db
+from auth import get_tenant_db
 from models import Employee
 from models.staff_location import StaffLocation
 from models.staff_location_history import StaffLocationHistory
