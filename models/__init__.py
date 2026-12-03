@@ -38,8 +38,14 @@ from .whatsapp_config import WhatsAppConfig, WhatsAppTenantMap
 from .whatsapp_template import WhatsAppTemplate
 from .followup_settings import FollowupSettings
 from .ticket import Ticket, TicketComment, TicketAssignment, TicketStatusHistory, SLAPolicy
+from .staff_location import StaffLocation
+from .staff_location_history import StaffLocationHistory
+from .attendance import StaffAttendance
 
 __all__ = [
+    "StaffLocation",
+    "StaffLocationHistory",
+    "StaffAttendance",
     "Lead",
     "Interaction",
     "WhatsAppMessage",
