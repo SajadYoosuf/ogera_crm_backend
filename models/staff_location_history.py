@@ -16,5 +16,7 @@ class StaffLocationHistory(Base):
     employee_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
     latitude: Mapped[float] = mapped_column(Float, nullable=False)
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    # GPS accuracy radius in metres reported by the phone (NULL for older clients).
+    accuracy_m: Mapped[float | None] = mapped_column(Float, nullable=True)
     recorded_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, server_default=func.now())
