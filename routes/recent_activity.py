@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from auth import get_current_user
-from database import get_tenant_db
+from auth import get_tenant_db
 from models import Employee
 from schemas.activity_log import RecentActivityItem
 from services.recent_activity import list_recent_activity

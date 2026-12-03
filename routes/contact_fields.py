@@ -26,7 +26,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from auth import get_current_user, require_roles
-from database import get_tenant_db
+from auth import get_tenant_db
 from models import Employee
 from models.contact_field_definition import ContactFieldDefinition
 from schemas.contact_field_definition import (
