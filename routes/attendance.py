@@ -1,30 +1,36 @@
 """
-Attendance routes — daily field check-in / check-out.
+Attendance routes — daily field check-in / check-out and monthly history.
 
 WHAT THIS FILE DOES:
-    POST /attendance/checkin   — start today's field session (GPS point recorded)
-    POST /attendance/checkout  — end today's field session
-    GET  /attendance/today     — return today's attendance record (or null if not checked in)
+    POST /attendance/checkin        — start today's field session (GPS point recorded)
+    POST /attendance/checkout       — end today's field session
+    GET  /attendance/today          — return today's attendance record (or null if not checked in)
+    GET  /attendance/month          — full month calendar with per-day status and summary stats
 
 WHO CAN USE IT:
     Any active signed-in employee. Admin and manager may check in, but in practice
     only field staff use this from the mobile app.
+    GET /attendance/month: any employee sees their own data; admin/manager may pass userId.
 
 BUSINESS RULES:
     - One session per employee per IST calendar day. A second check-in returns 409.
     - Checkout is only allowed when an open session exists for today.
     - GPS is optional: if the user denied location permission the coordinates are null.
 """
+import calendar
 import datetime
-from fastapi import APIRouter, Depends, HTTPException
+from collections import defaultdict
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from auth import get_current_user, require_roles
-from business_time import ist_now, today_ist
+from business_time import ist_now, today_ist, server_offset
 from auth import get_tenant_db
 from models import Employee, Role
 from models.attendance import StaffAttendance
+from models.staff_location_history import StaffLocationHistory
+from routes.staff_locations import _route_distance_m
 
 router = APIRouter(prefix="/attendance", tags=["attendance"], dependencies=[Depends(get_current_user)])
 
@@ -160,6 +166,183 @@ def checkout(
     db.commit()
     return _to_response(record)
 
+
+# ── Month endpoint schemas ──────────────────────────────────────────────────
+
+class DayAttendance(BaseModel):
+    date: datetime.date
+    status: str  # present | active | absent | off | future
+    checkin_at: datetime.datetime | None
+    checkout_at: datetime.datetime | None
+    duration_minutes: int | None
+    distance_km: float | None
+
+    class Config:
+        from_attributes = True
+
+
+class MonthSummary(BaseModel):
+    present_days: int
+    absent_days: int
+    total_hours: float
+    total_km: float
+    avg_checkin_time: str | None  # "HH:MM"
+
+
+class MonthAttendanceResponse(BaseModel):
+    year: int
+    month: int
+    days: list[DayAttendance]
+    summary: MonthSummary
+
+
+@router.get(
+    "/month",
+    response_model=MonthAttendanceResponse,
+    summary="Monthly attendance calendar",
+)
+def get_month(
+    year: int = Query(..., ge=2020, le=2100),
+    month: int = Query(..., ge=1, le=12),
+    userId: int | None = Query(None),
+    db: Session = Depends(get_tenant_db),
+    current_user: Employee = Depends(get_current_user),
+):
+    """
+    Returns one entry per calendar day for the requested month: status, times, duration
+    and distance km. Also returns a summary (present days, absent days, total hours,
+    total km, avg check-in time).
+
+    - Any employee can call this for their own data (omit userId or pass their own id).
+    - Admin / manager may pass userId to view another employee's month.
+    - status values: present (checked in + out), active (checked in, session open),
+      absent (no record on a weekday), off (Sunday with no record), future (day > today).
+    """
+    # Resolve target employee
+    if userId is not None and userId != current_user.id:
+        role_slug = getattr(current_user, "_role_slug", None)
+        if role_slug not in ("admin", "manager"):
+            raise HTTPException(
+                status_code=403,
+                detail="Only admins and managers can view another employee's attendance.",
+            )
+        if not db.query(Employee).filter(Employee.id == userId, Employee.deleted_at.is_(None)).first():
+            raise HTTPException(status_code=404, detail="Employee not found.")
+        employee_id = userId
+    else:
+        employee_id = current_user.id
+
+    today = today_ist()
+    _, days_in_month = calendar.monthrange(year, month)
+    first_day = datetime.date(year, month, 1)
+    last_day = datetime.date(year, month, days_in_month)
+
+    # One query: all attendance records for the month
+    attendance_rows = (
+        db.query(StaffAttendance)
+        .filter(
+            StaffAttendance.employee_id == employee_id,
+            StaffAttendance.date >= first_day,
+            StaffAttendance.date <= last_day,
+        )
+        .all()
+    )
+    attendance_by_date: dict[datetime.date, StaffAttendance] = {row.date: row for row in attendance_rows}
+
+    # One query: all location history pings for the month (B5)
+    offset = server_offset()
+    month_start_utc = datetime.datetime.combine(first_day, datetime.time.min) - offset
+    month_end_utc = datetime.datetime.combine(last_day, datetime.time.min) - offset + datetime.timedelta(days=1)
+    location_rows = (
+        db.query(StaffLocationHistory)
+        .filter(
+            StaffLocationHistory.employee_id == employee_id,
+            StaffLocationHistory.recorded_at >= month_start_utc,
+            StaffLocationHistory.recorded_at < month_end_utc,
+        )
+        .order_by(StaffLocationHistory.recorded_at.asc())
+        .all()
+    )
+
+    # Group pings by business calendar day
+    pings_by_day: dict[datetime.date, list] = defaultdict(list)
+    for ping in location_rows:
+        pings_by_day[(ping.recorded_at + offset).date()].append(ping)
+
+    # Precompute km per day (avoids calling _route_distance_m twice per day)
+    km_by_day: dict[datetime.date, float] = {
+        day: round(_route_distance_m(pings) / 1000, 2)
+        for day, pings in pings_by_day.items()
+    }
+
+    # Build per-day entries and accumulators for summary
+    days_out: list[DayAttendance] = []
+    present_days = 0
+    absent_days = 0
+    total_minutes = 0
+    checkin_minutes: list[int] = []  # minutes-since-midnight in business time
+
+    for n in range(days_in_month):
+        day = first_day + datetime.timedelta(days=n)
+        record = attendance_by_date.get(day)
+        distance_km = km_by_day.get(day)
+
+        if day > today:
+            status = "future"
+            checkin_at = checkout_at = None
+            duration_minutes = None
+            distance_km = None
+        elif record is None:
+            status = "off" if day.weekday() == 6 else "absent"
+            checkin_at = checkout_at = None
+            duration_minutes = None
+            distance_km = None
+        elif record.checkout_at is None:
+            status = "active"
+            checkin_at = record.checkin_at
+            checkout_at = None
+            duration_minutes = None
+        else:
+            status = "present"
+            checkin_at = record.checkin_at
+            checkout_at = record.checkout_at
+            duration_minutes = int((checkout_at - checkin_at).total_seconds() // 60)
+
+        if status == "present":
+            present_days += 1
+            total_minutes += duration_minutes or 0
+        elif status == "absent":
+            absent_days += 1
+
+        if record is not None and record.checkin_at is not None and status in ("present", "active"):
+            # checkin_at is stored as local business time (via ist_now()), not UTC
+            checkin_minutes.append(record.checkin_at.hour * 60 + record.checkin_at.minute)
+
+        days_out.append(DayAttendance(
+            date=day,
+            status=status,
+            checkin_at=checkin_at,
+            checkout_at=checkout_at,
+            duration_minutes=duration_minutes,
+            distance_km=distance_km,
+        ))
+
+    avg_checkin_time: str | None = None
+    if checkin_minutes:
+        avg_m = sum(checkin_minutes) // len(checkin_minutes)
+        avg_checkin_time = f"{avg_m // 60:02d}:{avg_m % 60:02d}"
+
+    summary = MonthSummary(
+        present_days=present_days,
+        absent_days=absent_days,
+        total_hours=round(total_minutes / 60, 1),
+        total_km=round(sum(km_by_day.values()), 2),
+        avg_checkin_time=avg_checkin_time,
+    )
+    return MonthAttendanceResponse(year=year, month=month, days=days_out, summary=summary)
+
+
+# ── Admin attendance list ────────────────────────────────────────────────────
 
 class AttendanceListRow(BaseModel):
     employee_id: int
