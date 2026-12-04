@@ -1,6 +1,6 @@
 -- =============================================================================
 -- staff_location_attendance_ddl.sql
--- Generated from the SQLAlchemy models: live location and attendance tables plus the employees dependencies (roles, branches).
+-- Generated from the SQLAlchemy models: live location and attendance tables only.
 --
 -- Usage: replace <TENANT_SCHEMA> below with the tenant schema name, e.g. ventino.
 -- Every CREATE statement is unqualified and runs inside the schema set by search_path.
@@ -9,55 +9,7 @@
 -- =============================================================================
 
 BEGIN;
-SET search_path TO <TENANT_SCHEMA>;
-
-CREATE TABLE IF NOT EXISTS roles (
-	id SERIAL NOT NULL, 
-	slug VARCHAR(40) NOT NULL, 
-	name VARCHAR(80) NOT NULL, 
-	is_active SMALLINT DEFAULT '1' NOT NULL, 
-	parent_id INTEGER, 
-	is_system SMALLINT DEFAULT '0' NOT NULL, 
-	description VARCHAR(255), 
-	see_all_records BOOLEAN DEFAULT 'false' NOT NULL, 
-	permissions JSON DEFAULT '{}' NOT NULL, 
-	created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT now() NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (slug), 
-	UNIQUE (name), 
-	FOREIGN KEY(parent_id) REFERENCES roles (id) ON DELETE SET NULL
-);
-
-CREATE TABLE IF NOT EXISTS branches (
-	id BIGSERIAL NOT NULL, 
-	name VARCHAR(100) NOT NULL, 
-	code VARCHAR(30) NOT NULL, 
-	is_active BOOLEAN NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (code)
-);
-
-CREATE TABLE IF NOT EXISTS employees (
-	id BIGSERIAL NOT NULL, 
-	name VARCHAR(120) NOT NULL, 
-	email VARCHAR(180) NOT NULL, 
-	password_hash VARCHAR(255) NOT NULL, 
-	role_id INTEGER NOT NULL, 
-	phone VARCHAR(20), 
-	is_active SMALLINT DEFAULT '1' NOT NULL, 
-	created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT now() NOT NULL, 
-	updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT now() NOT NULL, 
-	deleted_at TIMESTAMP WITHOUT TIME ZONE, 
-	fcm_token VARCHAR(512), 
-	branch_id BIGINT, 
-	PRIMARY KEY (id), 
-	UNIQUE (email), 
-	FOREIGN KEY(role_id) REFERENCES roles (id), 
-	UNIQUE (phone), 
-	FOREIGN KEY(branch_id) REFERENCES branches (id)
-);
+SET search_path TO ventino;
 
 CREATE TABLE IF NOT EXISTS staff_locations (
 	id BIGSERIAL NOT NULL, 

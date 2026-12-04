@@ -184,36 +184,49 @@ def _code_sent_response(email: str) -> dict:
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
+def _send_reset_email(name: str, email: str, code: str, expires_minutes: int) -> None:
+    """Runs after the reply has gone out (FastAPI background task).
+
+    A failure is logged only. The code row is already committed, so it stays valid
+    until it expires and the employee can ask for another code if this one never arrives.
+    """
+    result = send_password_reset_code(name, email, code, expires_minutes)
+    if not result.get("sent"):
+        logger.error("REQUEST CODE — email not sent: %s", result.get("message"))
+
+
 @router.post("/request", summary="Send a reset code")
 def request_code(
     body: EmailRequest,
+    background_tasks: BackgroundTasks,
     db_public: Session = Depends(get_public_db),
 ):
-    """Step 1 — sends a 6-digit code to the employee's registered email.
+    """Step 1 — creates a 6-digit code and emails it to the employee's registered address.
 
     How it works:
     - Finds which company schema the email belongs to (public lookup).
     - Marks any existing active codes as consumed so only one code is valid at a time.
     - Generates a new random 6-digit code, stores its HMAC hash (never the code itself).
-    - Sends the code by email BEFORE committing so the DB row is rolled back if the
-      mail server fails.  This guarantees the employee is never waiting for a code that
-      was never actually sent.
+    - Commits the code, then replies. The email is sent in a background task, so a slow
+      mail server does not delay the reply (the mobile app used to time out on this).
 
     Errors:
-      503 — could not send the email (try again)
-    An unknown or inactive email gets the same 200 response, so the answer does not reveal
-    which emails have accounts.
+      404 — no active account uses this email
+      503 — the code could not be saved (try again)
     """
+    not_found = HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="No account was found for this email address.",
+    )
     schema = _resolve_schema(db_public, body.email)
     if schema is None:
-        return _code_sent_response(body.email)
+        raise not_found
 
     try:
         with get_session_for_schema(schema) as db:
             account = _account_for_email(db, body.email)
             if account is None:
-                # Same response as a real account, but no code is created and no mail is sent.
-                return _code_sent_response(body.email)
+                raise not_found
             now = _now()
 
             # Consume all existing active codes so only the new one is valid.
@@ -223,6 +236,7 @@ def request_code(
             ).update({PasswordResetCode.consumed_at: now}, synchronize_session=False)
 
             code = f"{secrets.randbelow(10**6):06d}"
+            mail_args = (account.name, account.email, code, int(CODE_TTL.total_seconds() // 60))
             db.add(
                 PasswordResetCode(
                     employee_id=account.id,
@@ -231,20 +245,6 @@ def request_code(
                     created_at=now,
                 )
             )
-
-            # Send email BEFORE committing — if it fails, rollback wipes the new code row.
-            result = send_password_reset_code(
-                account.name,
-                account.email,
-                code,
-                int(CODE_TTL.total_seconds() // 60),
-            )
-            if not result.get("sent"):
-                db.rollback()
-                raise HTTPException(
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                    detail=result.get("message", "Could not send reset code. Please try again."),
-                )
 
             try:
                 db.commit()
@@ -255,6 +255,9 @@ def request_code(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail="Could not save reset code. Please try again.",
                 )
+
+            # Email goes out after the reply; _send_reset_email never raises.
+            background_tasks.add_task(_send_reset_email, *mail_args)
     except OperationalError as exc:
         logger.error("REQUEST CODE — DB error: %s", exc)
         raise HTTPException(
