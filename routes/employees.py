@@ -149,6 +149,11 @@ def _tenant_id_for(db: Session, schema: str) -> int:
     return tenant_id
 
 
+def _tenant_name_for(db: Session, schema: str) -> str:
+    """Display name of the tenant, used in outgoing emails. Falls back to empty string."""
+    return db.scalar(select(Tenant.name).where(Tenant.schema_name == schema)) or ""
+
+
 def _commit(db: Session) -> None:
     """
     Commit the request's transaction. The tenant session shares one connection with the login
@@ -308,6 +313,7 @@ def create_employee(
         employee.email,
         body.password,
         body.role,  # slug string for the email template
+        company=_tenant_name_for(db, actor._tenant_schema),
     )
 
     resp = EmployeeResponse.model_validate(employee, from_attributes=True)

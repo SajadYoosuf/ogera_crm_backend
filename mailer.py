@@ -30,8 +30,6 @@ def _send(message: EmailMessage) -> None:
         server.send_message(message)
 
 
-# Role-specific access bullet points shown in the welcome email.
-# Each value is a list of plain-text bullet strings; the HTML version wraps them in <ul><li>.
 _ROLE_ACCESS_BULLETS: dict[str, list[str]] = {
     "admin": [
         "Full system configuration and settings control",
@@ -43,7 +41,7 @@ _ROLE_ACCESS_BULLETS: dict[str, list[str]] = {
         "Track and manage leads and customer interactions in one place",
         "Monitor deal progress and sales pipeline in real time",
         "Generate reports and insights to guide planning and strategy",
-        "Collaborate more effectively with the sales and support teams",
+        "Collaborate effectively with the sales and support teams",
     ],
     "sales_executive": [
         "Your assigned leads and customer contacts",
@@ -59,7 +57,38 @@ _DEFAULT_ACCESS_BULLETS = [
 ]
 
 
-def send_employee_credentials(name: str, email: str, password: str, role: str) -> dict:
+def _email_header(title: str = "Ogera CRM") -> str:
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<body style="margin:0;padding:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:40px 0">
+  <tr><td align="center">
+    <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;border-radius:10px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08)">
+      <tr>
+        <td style="background:#09152b;padding:28px 40px">
+          <span style="color:#ffffff;font-size:22px;font-weight:700;letter-spacing:0.4px">{escape(title)}</span>
+        </td>
+      </tr>"""
+
+
+def _email_footer() -> str:
+    return """
+      <tr>
+        <td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:20px 40px">
+          <p style="margin:0;font-size:12px;color:#9ca3af">
+            This is an automated message from <strong style="color:#6b7280">Ogera CRM</strong>.
+            Do not reply to this email.
+          </p>
+        </td>
+      </tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>"""
+
+
+def send_employee_credentials(name: str, email: str, password: str, role: str, company: str = "") -> dict:
     """Email a new employee their login details and report what happened.
 
     Never raises. Returns {"sent": bool, "message": str}. `sent=True` means the mail server
@@ -78,64 +107,80 @@ def send_employee_credentials(name: str, email: str, password: str, role: str) -
 
     role_label = role.replace("_", " ").title()
     bullets = _ROLE_ACCESS_BULLETS.get(role, _DEFAULT_ACCESS_BULLETS)
-    bullets_text = "\n".join(f"- {b}" for b in bullets)
-    bullets_html = "\n".join(f"    <li>{escape(b)}</li>" for b in bullets)
+    bullets_text = "\n".join(f"  • {b}" for b in bullets)
+    bullets_html = "\n".join(
+        f'        <li style="margin-bottom:6px">{escape(b)}</li>' for b in bullets
+    )
+    org_text = f" at {company}" if company else ""
+    org_html = f" at <strong>{escape(company)}</strong>" if company else ""
 
     text = (
         f"Dear {name},\n\n"
-        "Welcome to the team! We're glad to have you on board and looking forward to the impact you'll bring to this role.\n\n"
-        "As part of your onboarding, we'd like to introduce you to our CRM system, which will be central to how we manage customer relationships, track leads, and drive sales performance going forward.\n\n"
-        "Why we built this CRM:\n"
-        "Our goal is to give every team member a single, reliable view of our customers — from first inquiry to final sale — so nothing falls through the cracks and decisions are backed by real data rather than guesswork.\n\n"
-        f"Your role: {role_label}\n"
-        f"As a {role_label}, you'll have access to:\n"
+        f"You have been added as a {role_label}{org_text} on Ogera CRM.\n"
+        "Your login credentials are below — please keep them secure.\n\n"
+        f"  Login URL:         {APP_LOGIN_URL}\n"
+        f"  Email:             {email}\n"
+        f"  Temporary Password:{password}\n\n"
+        f"As a {role_label}, you have access to:\n"
         f"{bullets_text}\n\n"
-        f"Your login credentials:\n"
-        f"URL:                {APP_LOGIN_URL}\n"
-        f"Username / Email:   {email}\n"
-        f"Temporary Password: {password}\n\n"
-        "For security, please log in and change your password at your earliest convenience. "
-        "A short walkthrough session will also be scheduled this week to help you get familiar with the system.\n\n"
-        "Feel free to reach out with any questions — we want to make sure you're fully equipped to hit the ground running.\n\n"
-        "Once again, welcome to the team. We're excited to have you with us.\n\n"
-        f"Best regards,\n{SMTP_FROM_NAME}\n"
+        "Sign in and change your password immediately.\n"
+        "If you need help, contact your system administrator.\n\n"
+        "— Ogera CRM\n"
     )
-    html = f"""
-<div style="font-family:Arial,sans-serif;font-size:15px;color:#222;max-width:600px;margin:0 auto">
-  <p>Dear <strong>{escape(name)}</strong>,</p>
 
-  <p>Welcome to the team! We're glad to have you on board and looking forward to the impact you'll bring to this role.</p>
+    html = (
+        _email_header()
+        + f"""
+      <tr>
+        <td style="background:#ffffff;padding:36px 40px">
+          <p style="margin:0 0 20px;font-size:16px;color:#111827">Dear <strong>{escape(name)}</strong>,</p>
+          <p style="margin:0 0 24px;font-size:15px;color:#374151;line-height:1.6">
+            You have been added as a <strong>{escape(role_label)}</strong>{org_html} on
+            <strong>Ogera CRM</strong>. Your credentials are below — please keep them confidential.
+          </p>
 
-  <p>As part of your onboarding, we'd like to introduce you to our CRM system, which will be central to how we manage customer relationships, track leads, and drive sales performance going forward.</p>
+          <!-- Credentials card -->
+          <table cellpadding="0" cellspacing="0" width="100%" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:28px">
+            <tr>
+              <td style="padding:20px 24px">
+                <table cellpadding="0" cellspacing="0" width="100%">
+                  <tr>
+                    <td style="padding:8px 0;font-size:13px;color:#6b7280;width:160px;vertical-align:top">Login URL</td>
+                    <td style="padding:8px 0;font-size:14px;color:#111827">
+                      <a href="{escape(APP_LOGIN_URL)}" style="color:#2563eb;text-decoration:none">{escape(APP_LOGIN_URL)}</a>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:8px 0;font-size:13px;color:#6b7280;vertical-align:top">Email</td>
+                    <td style="padding:8px 0;font-size:14px;color:#111827">{escape(email)}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:8px 0;font-size:13px;color:#6b7280;vertical-align:top">Temporary Password</td>
+                    <td style="padding:8px 0">
+                      <code style="font-size:14px;background:#09152b;color:#ffffff;padding:4px 12px;border-radius:4px;letter-spacing:1px">{escape(password)}</code>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
 
-  <p><strong>Why we built this CRM:</strong><br>
-  Our goal is to give every team member a single, reliable view of our customers — from first inquiry to final sale — so nothing falls through the cracks and decisions are backed by real data rather than guesswork.</p>
-
-  <p><strong>Your role: {escape(role_label)}</strong><br>
-  As a {escape(role_label)}, you'll have access to:</p>
-  <ul>
+          <p style="margin:0 0 10px;font-size:14px;font-weight:600;color:#111827">Your access as {escape(role_label)}:</p>
+          <ul style="margin:0 0 24px;padding-left:20px;color:#374151;font-size:14px;line-height:1.75">
 {bullets_html}
-  </ul>
+          </ul>
 
-  <p><strong>Your login credentials:</strong></p>
-  <table style="border-collapse:collapse;margin-bottom:12px">
-    <tr><td style="padding:4px 12px 4px 0;color:#555">URL</td><td><a href="{escape(APP_LOGIN_URL)}">{escape(APP_LOGIN_URL)}</a></td></tr>
-    <tr><td style="padding:4px 12px 4px 0;color:#555">Username / Email</td><td>{escape(email)}</td></tr>
-    <tr><td style="padding:4px 12px 4px 0;color:#555">Temporary Password</td><td><code style="background:#f4f4f4;padding:2px 6px;border-radius:3px">{escape(password)}</code></td></tr>
-  </table>
-
-  <p>For security, please log in and change your password at your earliest convenience. A short walkthrough session will also be scheduled this week to help you get familiar with the system.</p>
-
-  <p>Feel free to reach out with any questions — we want to make sure you're fully equipped to hit the ground running.</p>
-
-  <p>Once again, welcome to the team. We're excited to have you with us.</p>
-
-  <p>Best regards,<br><strong>{escape(SMTP_FROM_NAME)}</strong></p>
-</div>
-"""
+          <p style="margin:0;font-size:14px;color:#374151;line-height:1.6">
+            Please sign in and <strong>change your password immediately</strong>.
+            Contact your system administrator if you need assistance.
+          </p>
+        </td>
+      </tr>"""
+        + _email_footer()
+    )
 
     message = EmailMessage()
-    message["Subject"] = f"Welcome Aboard — Your CRM Login Credentials Inside"
+    message["Subject"] = "Your Ogera CRM Account is Ready — Login Details Inside"
     message["From"] = formataddr((SMTP_FROM_NAME, SMTP_FROM))
     message["To"] = email
     message.set_content(text)
@@ -175,18 +220,44 @@ def send_password_reset_code(name: str, email: str, code: str, expires_minutes: 
 
     text = (
         f"Hi {name},\n\n"
-        f"Your {SMTP_FROM_NAME} password reset code is: {code}\n\n"
-        f"It expires in {expires_minutes} minutes. If you did not ask to reset your password, ignore this email.\n"
+        f"Use the code below to reset your Ogera CRM password.\n\n"
+        f"  Verification Code: {code}\n\n"
+        f"This code expires in {expires_minutes} minutes.\n"
+        "If you did not request a password reset, you can safely ignore this email.\n\n"
+        "— Ogera CRM\n"
     )
+
     html = (
-        f"<p>Hi {escape(name)},</p>"
-        f"<p>Your {escape(SMTP_FROM_NAME)} password reset code is:</p>"
-        f"<p style=\"font-size:24px;font-weight:bold;letter-spacing:4px\">{escape(code)}</p>"
-        f"<p>It expires in {expires_minutes} minutes. If you did not ask to reset your password, ignore this email.</p>"
+        _email_header()
+        + f"""
+      <tr>
+        <td style="background:#ffffff;padding:36px 40px">
+          <p style="margin:0 0 20px;font-size:16px;color:#111827">Hi <strong>{escape(name)}</strong>,</p>
+          <p style="margin:0 0 28px;font-size:15px;color:#374151;line-height:1.6">
+            Use the verification code below to reset your <strong>Ogera CRM</strong> password.
+          </p>
+
+          <!-- Code block -->
+          <table cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:28px">
+            <tr>
+              <td align="center" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:28px 24px">
+                <p style="margin:0 0 8px;font-size:12px;color:#6b7280;letter-spacing:1px;text-transform:uppercase">Verification Code</p>
+                <p style="margin:0;font-size:36px;font-weight:700;letter-spacing:8px;color:#09152b;font-family:monospace">{escape(code)}</p>
+              </td>
+            </tr>
+          </table>
+
+          <p style="margin:0;font-size:14px;color:#6b7280;line-height:1.6">
+            This code expires in <strong>{expires_minutes} minutes</strong>.
+            If you did not request a password reset, you can safely ignore this email.
+          </p>
+        </td>
+      </tr>"""
+        + _email_footer()
     )
 
     message = EmailMessage()
-    message["Subject"] = f"Your {SMTP_FROM_NAME} password reset code"
+    message["Subject"] = "Your Ogera CRM Password Reset Code"
     message["From"] = formataddr((SMTP_FROM_NAME, SMTP_FROM))
     message["To"] = email
     message.set_content(text)
@@ -225,17 +296,41 @@ def send_password_changed_notice(name: str, email: str) -> dict:
 
     text = (
         f"Hi {name},\n\n"
-        f"The password for your {SMTP_FROM_NAME} account was just changed.\n\n"
-        "If you did not change it, contact your admin right away.\n"
+        "The password for your Ogera CRM account was successfully changed.\n\n"
+        "If you did not make this change, contact your system administrator immediately.\n\n"
+        "— Ogera CRM\n"
     )
+
     html = (
-        f"<p>Hi {escape(name)},</p>"
-        f"<p>The password for your {escape(SMTP_FROM_NAME)} account was just changed.</p>"
-        "<p>If you did not change it, contact your admin right away.</p>"
+        _email_header()
+        + f"""
+      <tr>
+        <td style="background:#ffffff;padding:36px 40px">
+          <p style="margin:0 0 20px;font-size:16px;color:#111827">Hi <strong>{escape(name)}</strong>,</p>
+
+          <!-- Alert banner -->
+          <table cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:24px">
+            <tr>
+              <td style="background:#fef3c7;border-left:4px solid #f59e0b;border-radius:4px;padding:14px 18px">
+                <p style="margin:0;font-size:14px;color:#92400e;font-weight:600">Security Notice</p>
+              </td>
+            </tr>
+          </table>
+
+          <p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.6">
+            The password for your <strong>Ogera CRM</strong> account was successfully changed.
+          </p>
+          <p style="margin:0;font-size:14px;color:#374151;line-height:1.6">
+            If you did not make this change, please contact your system administrator
+            <strong>immediately</strong> to secure your account.
+          </p>
+        </td>
+      </tr>"""
+        + _email_footer()
     )
 
     message = EmailMessage()
-    message["Subject"] = f"Your {SMTP_FROM_NAME} password was changed"
+    message["Subject"] = "Security Notice: Your Ogera CRM Password Was Changed"
     message["From"] = formataddr((SMTP_FROM_NAME, SMTP_FROM))
     message["To"] = email
     message.set_content(text)
