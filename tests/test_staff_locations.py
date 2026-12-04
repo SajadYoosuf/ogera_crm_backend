@@ -14,6 +14,7 @@ import pytest
 import business_time
 from database import SessionLocal
 from models import Contact, Employee, Interaction
+from models.attendance import StaffAttendance
 from models.lead import Lead
 from models.staff_location import StaffLocation
 from models.staff_location_history import StaffLocationHistory
@@ -101,6 +102,68 @@ def test_live_state_is_moving_when_the_last_two_pings_are_apart(client, anu, man
 def test_live_requires_a_manager(client, anu):
     headers, _ = anu
     assert client.get(f"{BASE}/live", headers=headers).status_code == 403
+
+
+# ── live: location not received ──────────────────────────────────────────────────────────────
+
+def _checkin(db, employee_id: int, ago_minutes: int, checked_out: bool = False) -> None:
+    started = business_time.ist_now() - datetime.timedelta(minutes=ago_minutes)
+    db.add(StaffAttendance(
+        employee_id=employee_id,
+        date=business_time.today_ist(),
+        checkin_at=started,
+        checkout_at=business_time.ist_now() if checked_out else None,
+    ))
+
+
+@pytest.mark.parametrize(
+    ("checkin_ago", "point_ago", "checked_out", "missing"),
+    [
+        (60, 10, False, True),    # silent for 10 minutes while on duty
+        (60, 1, False, False),    # fresh
+        (60, 10, True, False),    # checked out: silence is expected
+        (2, 600, False, False),   # just checked in, only an old point so far
+        (20, 600, False, True),   # checked in 20 minutes ago, nothing since
+    ],
+)
+def test_live_flags_on_duty_staff_whose_location_stopped(
+    client, anu, manager_headers, checkin_ago, point_ago, checked_out, missing
+):
+    _, anu_id = anu
+    with SessionLocal() as db:
+        _live(db, anu_id, datetime.datetime.utcnow() - datetime.timedelta(minutes=point_ago))
+        _checkin(db, anu_id, checkin_ago, checked_out)
+        db.commit()
+
+    row = client.get(f"{BASE}/live", headers=manager_headers).json()[0]
+    assert row["onDuty"] is (not checked_out)
+    assert (row["missingSince"] is not None) is missing
+
+
+def test_live_lists_on_duty_staff_who_never_sent_a_point(client, anu, manager_headers):
+    _, anu_id = anu
+    with SessionLocal() as db:
+        _checkin(db, anu_id, 15)
+        db.commit()
+
+    rows = client.get(f"{BASE}/live", headers=manager_headers).json()
+    assert [row["userId"] for row in rows] == [anu_id]
+    assert rows[0]["latitude"] is None
+    assert rows[0]["state"] == "connection_lost"
+    since = datetime.datetime.fromisoformat(rows[0]["missingSince"])
+    expected = datetime.datetime.utcnow() - datetime.timedelta(minutes=15)
+    assert abs((since - expected).total_seconds()) < 30
+
+
+def test_live_does_not_flag_staff_who_are_not_checked_in(client, anu, manager_headers):
+    _, anu_id = anu
+    with SessionLocal() as db:
+        _live(db, anu_id, datetime.datetime.utcnow() - datetime.timedelta(hours=3))
+        db.commit()
+
+    row = client.get(f"{BASE}/live", headers=manager_headers).json()[0]
+    assert row["onDuty"] is False
+    assert row["missingSince"] is None
 
 
 # ── day timeline: business day ───────────────────────────────────────────────────────────────

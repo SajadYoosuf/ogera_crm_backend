@@ -3,6 +3,8 @@ Staff location streaming — receives live GPS pings from the mobile foreground 
 
 WHAT THIS FILE DOES:
     POST /staff/location     — upsert the current employee's live GPS position.
+    GET  /staff/locations/live — field staff positions for managers, flagging checked-in
+                               staff whose location has stopped arriving.
     GET  /staff/location/me  — read back the employee's own last known position.
 
 TIMES:
@@ -25,8 +27,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from auth import get_current_user, require_roles
 from auth import get_tenant_db
-from business_time import ist_day_bounds
+from business_time import ist_day_bounds, server_offset, today_ist
 from models import Contact, Employee, Interaction, Role
+from models.attendance import StaffAttendance
 from models.lead import Lead
 from models.staff_location import StaffLocation
 from models.staff_location_history import StaffLocationHistory
@@ -40,6 +43,9 @@ MAX_ACCURACY_M = 100.0
 # A step between two points counts as movement only if it exceeds the GPS noise
 # at its ends, with this floor. Stops small jitter from adding up as distance.
 MIN_SEGMENT_M = 15.0
+# The phone sends at least one point a minute, even when standing still. A checked-in
+# person with nothing newer than this is flagged as "location not received".
+MISSING_AFTER = datetime.timedelta(minutes=5)
 
 
 class LocationBody(BaseModel):
@@ -170,6 +176,9 @@ class LiveStaffResponse(BaseModel):
     recordedAt: datetime.datetime | None
     state: str
     colorIndex: int
+    onDuty: bool = False
+    # Set only for checked-in staff whose location stopped arriving (naive UTC).
+    missingSince: datetime.datetime | None = None
 
 
 class RoutePointResponse(BaseModel):
@@ -220,20 +229,50 @@ def _haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return 6371000 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
+def _missing_since(
+    now: datetime.datetime,
+    checkin_at: datetime.datetime,
+    last_point_at: datetime.datetime | None,
+) -> datetime.datetime | None:
+    """When a checked-in person's location stopped arriving, or None while it is fresh."""
+    # checkin_at is stored on the business clock, points in UTC.
+    last = _as_naive_utc(checkin_at) - server_offset()
+    if last_point_at is not None:
+        last = max(last, _as_naive_utc(last_point_at))
+    return last if now - last > MISSING_AFTER else None
+
+
 @router.get("/locations/live", response_model=list[LiveStaffResponse], dependencies=[Depends(_manager)])
 def get_live_staff(db: Session = Depends(get_tenant_db)):
+    field_staff = (
+        Employee.is_active == 1,
+        Employee.deleted_at.is_(None),
+        Role.slug == "sales_executive",
+    )
     rows = (
         db.query(StaffLocation, Employee)
         .join(Employee, Employee.id == StaffLocation.employee_id)
         .join(Role, Role.id == Employee.role_id)
-        .filter(
-            Employee.is_active == 1,
-            Employee.deleted_at.is_(None),
-            Role.slug == "sales_executive",
-        )
-        .order_by(Employee.name.asc())
+        .filter(*field_staff)
         .all()
     )
+    on_duty = (
+        db.query(StaffAttendance.checkin_at, Employee)
+        .join(Employee, Employee.id == StaffAttendance.employee_id)
+        .join(Role, Role.id == Employee.role_id)
+        .filter(
+            StaffAttendance.date == today_ist(),
+            StaffAttendance.checkout_at.is_(None),
+            *field_staff,
+        )
+        .all()
+    )
+    checkins = {employee.id: checkin_at for checkin_at, employee in on_duty}
+    located = {employee.id for _, employee in rows}
+    # Checked-in staff who never sent a point have no live row but must still show.
+    entries = [(location, employee) for location, employee in rows]
+    entries += [(None, employee) for _, employee in on_duty if employee.id not in located]
+    entries.sort(key=lambda entry: (entry[1].name or "").lower())
 
     recent_pings: dict[int, list[StaffLocationHistory]] = {}
     if rows:
@@ -250,9 +289,9 @@ def get_live_staff(db: Session = Depends(get_tenant_db)):
 
     now = datetime.datetime.utcnow()
     result = []
-    for index, (location, employee) in enumerate(rows):
-        age = (now - location.recorded_at).total_seconds()
-        if age > 180:
+    for index, (location, employee) in enumerate(entries):
+        recorded_at = location.recorded_at if location else None
+        if recorded_at is None or (now - _as_naive_utc(recorded_at)).total_seconds() > 180:
             state = "connection_lost"
         else:
             pings = recent_pings.get(employee.id, [])
@@ -265,11 +304,16 @@ def get_live_staff(db: Session = Depends(get_tenant_db)):
             userId=employee.id,
             name=employee.name or "Ogera user",
             phone=employee.phone,
-            latitude=location.latitude,
-            longitude=location.longitude,
-            recordedAt=location.recorded_at,
+            latitude=location.latitude if location else None,
+            longitude=location.longitude if location else None,
+            recordedAt=recorded_at,
             state=state,
             colorIndex=index,
+            onDuty=employee.id in checkins,
+            missingSince=(
+                _missing_since(now, checkins[employee.id], recorded_at)
+                if employee.id in checkins else None
+            ),
         ))
     return result
 
@@ -375,13 +419,22 @@ def _sample_pings(pings: list) -> list:
     return kept
 
 
+def _as_naive_utc(value: datetime.datetime) -> datetime.datetime:
+    """Stored timestamps are naive UTC. Some columns come back timezone-aware, and comparing the two kinds raises TypeError."""
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+
+
 def _nearest_ping(timestamp: datetime.datetime, times: list[datetime.datetime], pings: list) -> object | None:
     """Closest ping within EVENT_MATCH_WINDOW. `times` and `pings` are the same length, sorted by time.
 
-    Binary search finds the two neighbours, so each event costs O(log n) instead of a scan of the whole day.
+    `times` must already be naive UTC (see `_as_naive_utc`). Binary search finds the two neighbours,
+    so each event costs O(log n) instead of a scan of the whole day.
     """
     if not pings:
         return None
+    timestamp = _as_naive_utc(timestamp)
     index = bisect.bisect_left(times, timestamp)
     best = None
     best_gap = EVENT_MATCH_WINDOW
@@ -422,7 +475,7 @@ def get_day_timeline(userId: int, date: str, db: Session = Depends(get_tenant_db
         )
         .order_by(StaffLocationHistory.recorded_at.asc())
     ).all()
-    ping_times = [ping.recorded_at for ping in pings]
+    ping_times = [_as_naive_utc(ping.recorded_at) for ping in pings]
     route = [RoutePointResponse(
         latitude=ping.latitude,
         longitude=ping.longitude,
@@ -492,7 +545,7 @@ def get_day_timeline(userId: int, date: str, db: Session = Depends(get_tenant_db
             entity_id=interaction.entity_id,
             entity_type=interaction.entity_type,
         ))
-    events.sort(key=lambda event: event.timestamp)
+    events.sort(key=lambda event: _as_naive_utc(event.timestamp))
     return DayTimelineResponse(
         route=route,
         events=events,
