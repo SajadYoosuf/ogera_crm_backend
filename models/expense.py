@@ -8,7 +8,7 @@ and reviewed (approved or rejected) by a manager or admin.
 import datetime
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Numeric, String, Text, func
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -34,6 +34,8 @@ class Expense(Base):
     reviewer: Mapped["Employee | None"] = relationship("Employee", foreign_keys=[reviewed_by], lazy="select")
 
     __table_args__ = (
+        CheckConstraint("amount >= 0", name="expenses_amount_check"),
+        CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="expenses_status_check"),
         Index("idx_expenses_employee", "employee_id"),
         Index("idx_expenses_status",   "status"),
         Index("idx_expenses_created",  "created_at"),
