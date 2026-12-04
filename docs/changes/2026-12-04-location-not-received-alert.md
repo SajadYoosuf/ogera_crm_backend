@@ -24,6 +24,10 @@ Same admin/manager access. Read only. No schema change or migration.
 - `tests/test_mobile_api.py` has 10 failures that also occur with the previous
   committed `staff_locations.py`.
 - Not run against PostgreSQL. The full test suite was not run.
+- `uv lock --check` fails: `uv.lock` is out of date. Commit 7146e3d's message
+  wrongly lists this check as run successfully. That commit does not change
+  `pyproject.toml` or `uv.lock`.
+- The app import check, with isolated test settings, passed.
 
 ## Known issues / not done yet
 
