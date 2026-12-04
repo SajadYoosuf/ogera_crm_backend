@@ -45,11 +45,12 @@ def _all_active_schemas() -> list[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Alembic against all active tenant schemas")
-    parser.add_argument("alembic_args", nargs=argparse.REMAINDER, help="Alembic command and options")
-    parser.add_argument("--dry-run", action="store_true", help="Print commands without running them")
+    parser.add_argument("alembic_args", nargs=argparse.REMAINDER, help="Alembic command and options; --dry-run prints commands without running them")
     args = parser.parse_args()
 
-    if not args.alembic_args:
+    dry_run = "--dry-run" in args.alembic_args
+    alembic_args = [arg for arg in args.alembic_args if arg != "--dry-run"]
+    if not alembic_args:
         parser.print_help()
         sys.exit(1)
 
@@ -62,9 +63,9 @@ def main() -> None:
 
     failed = []
     for schema in schemas:
-        cmd = ["alembic", "-x", f"schema={schema}"] + args.alembic_args
-        print(f"{'[DRY] ' if args.dry_run else ''}Running: {' '.join(cmd)}")
-        if args.dry_run:
+        cmd = ["alembic", "-x", f"schema={schema}"] + alembic_args
+        print(f"{'[DRY] ' if dry_run else ''}Running: {' '.join(cmd)}")
+        if dry_run:
             continue
         result = subprocess.run(cmd)
         if result.returncode != 0:
