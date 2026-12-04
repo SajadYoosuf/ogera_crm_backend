@@ -99,6 +99,11 @@ def resolve_period(key: str, date_from: datetime.date | None, date_to: datetime.
         if (date_to - date_from).days >= MAX_RANGE_DAYS:
             raise HTTPException(422, detail="Choose a range of one year or less")
         return Period(key, date_from, date_to)
+    if key == "this_quarter":
+        quarter_start_month = ((today.month - 1) // 3) * 3 + 1
+        return Period(key, today.replace(month=quarter_start_month, day=1), today)
+    if key == "this_year":
+        return Period(key, today.replace(month=1, day=1), today)
     days = {"today": 1, "7d": 7, "30d": 30}[key]
     return Period(key, today - datetime.timedelta(days=days - 1), today)
 
@@ -465,6 +470,7 @@ def _activity(db: Session, employee_id: int | None, period: Period) -> dict:
                 _bucket_counts(call_days, first, size, len(starts)),
             )
         ],
+        "trend_days_per_point": size,
     }
 
 
@@ -783,6 +789,64 @@ def _optional(db: Session, name: str, build):
 
 
 # ── The summary ───────────────────────────────────────────────────────────────
+
+def build_performance(db: Session, user: Employee, period: Period, assigned_to: int | None) -> dict:
+    """
+    Head-only analytics view shaped for the Performance Dashboard (GET /analytics/performance).
+
+    Returns the PerformanceData shape the web frontend consumes directly — no client-side reshape.
+    Data comes from the same private helpers as build_summary; only the packaging differs.
+    """
+    employee_id = assigned_to
+    if employee_id is not None:
+        employee = db.get(Employee, employee_id)
+        if employee is None or employee.deleted_at is not None:
+            raise HTTPException(404, detail="That employee was not found")
+
+    team_data = _team(db, employee_id, period)
+    act = _activity(db, employee_id, period)
+    fups = _followups(db, employee_id, period)
+    leads_data = _leads(db, employee_id, period)
+    contacts_data = _contacts(db, employee_id, period)
+
+    total_conversions = sum(r["converted"] for r in team_data)
+
+    return {
+        "period": {
+            "key": period.key,
+            "date_from": period.date_from.isoformat(),
+            "date_to": period.date_to.isoformat(),
+        },
+        "employee": {
+            "kpis": {
+                "conversions": total_conversions,
+                "calls": act["calls"],
+                "connect_rate": act["connect_rate"],
+                "overdue_followups": fups["overdue"],
+            },
+            "team": team_data if employee_id is None else None,
+            "activity_breakdown": act["by_type"],
+            "calls_dialled": act["calls_with_outcome"],
+            "calls_connected": act["calls_answered"],
+        },
+        "business": {
+            "kpis": {
+                "new_leads": leads_data["new_in_period"],
+                "converted": leads_data["converted_in_period"],
+                "conversion_rate": leads_data["conversion_rate"],
+                "total_contacts": contacts_data["total"],
+            },
+            "funnel": leads_data["by_status"],
+            "sources": leads_data["by_source"],
+            "trend": act["by_day"],
+            "trend_days_per_point": act["trend_days_per_point"],
+            "pipelines": [
+                {"type": p["type"], "total": p["total"], "stages": p["stages"]}
+                for p in contacts_data["pipelines"]
+            ],
+        },
+    }
+
 
 def build_summary(db: Session, user: Employee, period: Period, assigned_to: int | None) -> dict:
     view = view_for(user)
